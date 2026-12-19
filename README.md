@@ -44,7 +44,7 @@ npm run dev
 ## Database
 Postgres 16, self-hosted on its own EC2. Create the schema and seed:
 ```bash
-psql "$PG_URL" -f backend/db/migrations/0001_init.sql
+psql "$PG_URL" -f backend/db/migrations/0001_init.sql -f backend/db/migrations/0002_applications.sql
 python3 backend/db/seed.py && psql "$PG_URL" -f backend/db/seed.sql
 ```
 The demo clock is 29 Oct 2026, 10 days before Diwali. The seed is deterministic: 5 merchants, 365 days each.

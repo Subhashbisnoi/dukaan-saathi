@@ -82,6 +82,25 @@ export const api = {
     req<{ alerts: number; flags: number }>("POST", "/v1/admin/nightly", merchant_ids ? { merchant_ids } : {}, admin),
   reset: () => req<{ ok: boolean }>("POST", "/v1/admin/reset", {}, admin),
   evals: () => req<EvalReport>("GET", "/v1/evals/latest"),
+  /** Raw image bytes; the server reads, masks and discards the image. */
+  uploadDoc: async (sessionId: string, kind: string, blob: Blob) => {
+    let res: Response;
+    try {
+      res = await fetch(apiUrl(`/v1/sessions/${sessionId}/documents/${kind}`), {
+        method: "POST",
+        headers: { "Content-Type": blob.type || "image/jpeg" },
+        body: blob,
+      });
+    } catch {
+      throw new ApiError(0, "NETWORK", "Server se sampark nahi ho paaya (network error)", null);
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+      throw new ApiError(res.status, err?.code ?? `HTTP_${res.status}`, err?.message ?? "Upload failed", data);
+    }
+    return data as { kind: string; ocr_masked?: string; step_done: boolean; missing: string[]; image_stored: boolean };
+  },
 };
 
 export function uuid(): string {

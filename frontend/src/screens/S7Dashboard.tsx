@@ -1,5 +1,5 @@
 import { ForecastChart } from "../components/ForecastChart";
-import { loanScreen, openGapCard, saathiScreen } from "../store/controller";
+import { loanScreen, openGapCard, saathiScreen, startLoanRequest } from "../store/controller";
 import { useStore } from "../store/useStore";
 import type { Loan } from "../api/types";
 import { inr, pctFrac, shortDate } from "../lib/format";
@@ -65,8 +65,8 @@ export function S7Dashboard() {
     { key: "tile.settle", Icon: IconSettle },
     { key: "tile.soundbox", Icon: IconSpeaker },
     { key: "tile.qr", Icon: IconQr },
-    { key: "tile.loan", Icon: IconBank, go: () => set({ screen: loanScreen() }) },
-    { key: "tile.saathi", Icon: IconSparkle, go: () => set({ screen: saathiScreen() }), isNew: true },
+    { key: "tile.apply", Icon: IconBank, go: () => (loan ? set({ screen: loanScreen() }) : startLoanRequest()), isNew: true },
+    { key: "tile.saathi", Icon: IconSparkle, go: () => set({ screen: saathiScreen() }) },
     { key: "tile.links", Icon: IconLink },
     { key: "tile.more", Icon: IconGrid },
   ];

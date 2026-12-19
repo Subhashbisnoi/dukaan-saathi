@@ -111,10 +111,15 @@ OUTFLOWS = {
 }
 
 LENDERS = [
-    # id, name, apr bps, fee bps, cooling-off days, grievance
-    ("lender_a", "Lender A (mock NBFC)", 2100, 200, 3, "grievance@lender-a.example · 1800-000-0001"),
-    ("lender_b", "Lender B (mock NBFC)", 2400, 100, 3, "grievance@lender-b.example · 1800-000-0002"),
-    ("lender_c", "Lender C (mock NBFC)", 1950, 300, 5, "grievance@lender-c.example · 1800-000-0003"),
+    # id, name, nominal rate bps, fee bps, cooling-off days, grievance, kind, turnaround days, documents needed.
+    # Archetypes priced from public 2025-26 ranges (docs/MARKET_RESEARCH.md): fintech NBFC 18-36% + 2-6% fee,
+    # NBFC-MFI ~21.7% weighted average, Mudra via a bank ~9-13% and no fee but the most paperwork.
+    ("lender_a", "Lender A (mock fintech NBFC)", 2400, 200, 3, "grievance@lender-a.example · 1800-000-0001",
+     "FINTECH_NBFC", 1, ["KYC", "INCOME"]),
+    ("lender_b", "Lender B (mock NBFC-MFI)", 2170, 100, 3, "grievance@lender-b.example · 1800-000-0002",
+     "NBFC_MFI", 3, ["KYC", "BUSINESS", "INCOME"]),
+    ("lender_c", "Lender C (mock bank · Mudra Shishu)", 1150, 0, 5, "grievance@lender-c.example · 1800-000-0003",
+     "BANK_MUDRA", 10, ["KYC", "BUSINESS", "INCOME", "PHOTO"]),
 ]
 
 
@@ -185,8 +190,9 @@ def main() -> None:
     sql.append("INSERT INTO festivals (day, name, region, uplift_pct) VALUES")
     sql.append(",\n".join(f"  ({q(d.isoformat())}, {q(n)}, 'IN', {u})" for d, n, u in FESTIVALS) + ";")
 
-    sql.append("INSERT INTO lenders (id, name, apr_bps, fee_bps, cooling_off_days, grievance) VALUES")
-    sql.append(",\n".join(f"  ({q(a)}, {q(b)}, {c}, {d}, {e}, {q(f)})" for a, b, c, d, e, f in LENDERS) + ";")
+    sql.append("INSERT INTO lenders (id, name, apr_bps, fee_bps, cooling_off_days, grievance, kind, tat_days, docs) VALUES")
+    sql.append(",\n".join(f"  ({q(a)}, {q(b)}, {c}, {d}, {e}, {q(f)}, {q(g)}, {h}, {q(json.dumps(i))})"
+                          for a, b, c, d, e, f, g, h, i in LENDERS) + ";")
 
     created = "2026-01-15T10:00:00Z"
     sql.append("INSERT INTO merchants (id, slug, display_name, category, city, lang, vintage_months, "

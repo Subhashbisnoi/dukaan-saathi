@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect } from "react";
-import { logout, resetDemo, runNightly } from "../store/controller";
+import { logout, resetDemo, runNightly, setDevice } from "../store/controller";
 import { useStore } from "../store/useStore";
 import { startDemo, useDemo } from "../store/demo";
 import { LANGS, setLang, useT } from "../lib/i18n";
@@ -78,6 +78,7 @@ export function AdminBar() {
   const panelOpen = useStore((s) => s.panelOpen);
   const set = useStore((s) => s.set);
   const demo = useDemo((s) => s.status);
+  const device = useStore((s) => s.device);
   if (!open) return null;
   return (
     <div className="admin-bar">
@@ -85,6 +86,13 @@ export function AdminBar() {
       <button className="btn btn-primary btn-sm" onClick={() => void startDemo()} disabled={demo === "running"} title="Runs one full journey end to end on the live backend: alert, questions, offers, KFS, consent, OTP, booked">
         🎬 Demo run
       </button>
+      <div className="devseg" role="tablist" aria-label="Device">
+        {(["phone", "soundbox"] as const).map((d) => (
+          <button key={d} role="tab" aria-selected={device === d} className={device === d ? "on" : ""} onClick={() => setDevice(d)}>
+            {d === "phone" ? "📱 Phone only" : "📱+🔊 With Soundbox"}
+          </button>
+        ))}
+      </div>
       <button className="btn btn-secondary btn-sm" onClick={() => void runNightly()}>▶ Run nightly</button>
       <button className="btn btn-secondary btn-sm" onClick={() => void resetDemo()}>↺ Reset demo</button>
       <button

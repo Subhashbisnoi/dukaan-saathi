@@ -2,6 +2,7 @@
 import { api, ApiError, uuid } from "../api/rest";
 import { SessionSocket } from "../api/ws";
 import type {
+  Application,
   ConfirmPayload,
   Dashboard,
   Forecast,
@@ -15,7 +16,7 @@ import type {
 } from "../api/types";
 import { playChime, playReply, stopReply } from "../lib/audio";
 import { PttRecorder } from "../lib/recorder";
-import { useStore, type CentreScreen } from "./useStore";
+import { useStore, type AppSheet, type CentreScreen, type Device } from "./useStore";
 import { translate, type TKey } from "../lib/i18n";
 import { wf } from "./workflow";
 
@@ -118,6 +119,18 @@ function handle(m: ServerMsg) {
       wf.latency(stages);
       break;
     }
+    case "panel.pii": {
+      const items = Array.isArray(m.items) ? m.items : [];
+      st.pushFeed({ kind: "pii", items, where: m.where ?? "" });
+      wf.pii(items.map((i) => `${i.kind} ${i.masked}`).join(", "), m.where ?? "");
+      break;
+    }
+    case "ui.guide": {
+      st.set({ guide: { target: m.target, tick: Date.now() } });
+      const open = m.open as AppSheet | undefined;
+      if (open && st.screen === "S8") st.set({ appSheet: open });
+      break;
+    }
     case "ledger.event":
       st.appendLedger({ seq: m.seq, type: m.type, hash: m.hash ?? "", ts: m.ts ?? "" });
       wf.ledger(m.type, m.seq);
@@ -174,6 +187,15 @@ function applyScreen(screen: string, payload: unknown) {
     case "S6":
       st.set({ loan: p as unknown as Loan, screen: "S6" });
       break;
+    case "S8": {
+      const a = p as unknown as Application;
+      const sheet = st.appSheet;
+      let next: AppSheet = sheet;
+      if (a.otp) next = "otp";
+      else if (sheet === "otp" || sheet === "digilocker") next = null;
+      st.set({ application: a, appSheet: next, screen: a.status === "DRAFT" || st.screen === "S8" ? "S8" : st.screen });
+      break;
+    }
     case "S7": {
       const d = p as unknown as Dashboard;
       st.set({ dashboard: d, loan: d.loan ?? st.loan, screen: "S7" });
@@ -293,7 +315,44 @@ export function saathiScreen(): CentreScreen {
 /** Where the Loans tab and tile go: the booked loan, else the offers in progress, else home. */
 export function loanScreen(): CentreScreen {
   const s = S();
-  return s.loan ? "S6" : s.offerSet ? "S3" : "S7";
+  return s.loan ? "S6" : s.application?.status === "DRAFT" ? "S8" : s.offerSet ? "S3" : "S7";
+}
+
+// ---------- loan application (S8): taps, OTP boxes and photos; the voice only guides ----------
+export function appAction(action: "app_digilocker" | "app_aa" | "app_biz_ok" | "app_submit" | "app_stuck" | "app_help"): boolean;
+export function appAction(action: "app_otp" | "app_business", value: string): boolean;
+export function appAction(action: string, value?: string): boolean {
+  const ok = value === undefined ? ui({ action } as UiAction) : ui({ action, value } as UiAction);
+  if (!ok) S().toast("error", tr("err.ws"));
+  return ok;
+}
+
+export async function uploadDoc(kind: "AADHAAR" | "PAN" | "SHOP" | "SELFIE", blob: Blob) {
+  const sid = S().sessionId;
+  if (!sid) {
+    S().toast("error", tr("err.ws"));
+    return null;
+  }
+  wf.tap(`upload_${kind.toLowerCase()}`);
+  try {
+    return await api.uploadDoc(sid, kind, blob);
+  } catch (e) {
+    S().toast("error", tr("err.upload", e));
+    return null;
+  }
+}
+
+export function startLoanRequest() {
+  sendText("Mujhe loan chahiye");
+}
+
+export function setDevice(d: Device) {
+  try {
+    localStorage.setItem("saathi.device", d);
+  } catch {
+    /* ignore */
+  }
+  S().set({ device: d });
 }
 
 export function openGapCard() {
@@ -356,7 +415,8 @@ export function selectOffer(offer: Offer) {
     }
   };
   if (ui({ action: "select_offer", offer_id: offer.id })) {
-    fallbackAfter(2500, () => S().kfs?.offer_id !== offer.id, restLoad);
+    // The server starts an application (S8) unless one is already approved; only fall back if nothing came.
+    fallbackAfter(4000, () => S().kfs?.offer_id !== offer.id && S().screen === "S3", restLoad);
   } else {
     void restLoad();
   }

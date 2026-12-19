@@ -1,11 +1,9 @@
 import { motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
-import { recorder, sendText } from "../store/controller";
+import { useTalk } from "../lib/useTalk";
 import { useStore } from "../store/useStore";
-import { stopReply, unlockAudio } from "../lib/audio";
 import { groupIndian } from "../lib/format";
 import { QUICK, quickLabel, useT } from "../lib/i18n";
-import { wf } from "../store/workflow";
 
 
 function MicIcon() {
@@ -146,12 +144,10 @@ export function Soundbox() {
   const alert = useStore((s) => s.alert);
   const speaking = useStore((s) => s.speaking);
   const aiDisclosed = useStore((s) => s.aiDisclosed);
-  const toast = useStore((s) => s.toast);
 
-  const [listening, setListening] = useState(false);
+  const { listening, online, start: startTalk, end: endTalk, say: submit } = useTalk();
   const [glow, setGlow] = useState(false);
   const [text, setText] = useState("");
-  const holding = useRef(false);
   const { t, lang } = useT();
   // 3D view: "back" = merchant side (sales display), "front" = customer side (QR)
   const [side, setSide] = useState<"back" | "front">("back");
@@ -172,38 +168,6 @@ export function Soundbox() {
     const t = window.setTimeout(() => setGlow(false), 4500);
     return () => window.clearTimeout(t);
   }, [alertTick]);
-
-  const online = wsStatus === "open";
-
-  const startTalk = async () => {
-    if (holding.current || !online) return;
-    holding.current = true;
-    unlockAudio();
-    stopReply();
-    setListening(true);
-    wf.micStart();
-    try {
-      await recorder.start();
-    } catch (e) {
-      holding.current = false;
-      setListening(false);
-      toast("error", t("sb.micErr", { msg: (e as Error).message }));
-      wf.error("MIC", (e as Error).message);
-    }
-  };
-  const endTalk = () => {
-    if (!holding.current) return;
-    holding.current = false;
-    setListening(false);
-    recorder.stop();
-    wf.micStop();
-  };
-
-  const submit = (t: string) => {
-    unlockAudio();
-    stopReply();
-    sendText(t);
-  };
 
   const today = dashboard?.sales?.today_paise;
   const role = caption?.role === "user" ? t("role.user") : caption?.role === "agent" ? t("role.agent") : t("role.system");

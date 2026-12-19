@@ -12,6 +12,8 @@ INTENTS = {
     "SALES_TODAY": "asks about today's sales or collections",
     "SALES_PERIOD": "asks about sales over a week or month, or a comparison",
     "ASK_WHY_GAP": "asks why a cash shortfall is predicted, or why this amount",
+    "LOAN_REQUEST": "says they need a loan or money for the shop, possibly with an amount or a purpose (not agreeing "
+                    "to a specific loan already on screen)",
     "SHOW_OFFERS": "wants to see loan offers or options",
     "KFS_QUESTION": "asks about loan terms: interest, total cost, daily deduction, tenure, fees, cancellation",
     "AGREE": "clearly agrees to take the currently discussed loan, or says yes to proceed",
@@ -26,6 +28,9 @@ INTENTS = {
 }
 
 RULES = [  # (intent, regex) — fallback only, checked in order
+    ("AGREE", r"(mujhe|haan).{0,12}\b(ye|yeh) loan chahiye"),
+    ("LOAN_REQUEST", r"(loan|paise|paisa|rupaye|udhaar|karz|karza).{0,25}(chahiye|chaiye|lena|chahta|chahti)"
+                     r"|\d+\s*(hazaar|hazar|hajar|lakh).{0,30}(chahiye|loan)"),
     ("RATE_NEGOTIATION", r"(byaaj|byaj|interest|rate|fee).*(kam|ghata|reduce|less)|(kam|ghata).*(byaaj|byaj|rate)"),
     ("HUMAN", r"(insaan|human|agent|aadmi|person|baat karni|call karo)"),
     ("CANCEL_LOAN", r"(cancel|radd|band kar|wapas le lo)"),

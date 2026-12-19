@@ -129,6 +129,16 @@ async def accept(oid: str, body: dict = Body(...)) -> dict:
     return loan
 
 
+@app.post("/v1/sessions/{sid}/documents/{kind}")
+async def upload_document(sid: str, kind: str, request: Request) -> dict:
+    """A photo of a card / the shop / a selfie, as raw image bytes. Read and masked server-side, then discarded."""
+    s = HUB.find(sid)
+    if not s:
+        raise DomainError("SESSION_NOT_FOUND", "Session khatam ho gaya, app dobara kholiye", 404)
+    body = await request.body()
+    return await s.on_document(kind.upper(), body, request.headers.get("content-type", ""))
+
+
 @app.post("/v1/loans/{lid}/cancel")
 async def cancel(lid: str, body: dict = Body(default={})) -> dict:
     return await service.cancel(lid, body.get("session_id"))
@@ -307,7 +317,7 @@ async def ws_session(ws: WebSocket, mid: str) -> None:
             elif t == "text" and (data.get("text") or "").strip():
                 spawn(s.on_text(data["text"].strip()[:500]))
             elif t == "ui":
-                spawn(s.on_ui(data.get("action", ""), data.get("offer_id")))
+                spawn(s.on_ui(data.get("action", ""), data.get("offer_id"), data.get("value")))
     except WebSocketDisconnect:
         pass
     finally:

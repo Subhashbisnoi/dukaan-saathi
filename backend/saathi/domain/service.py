@@ -1,6 +1,7 @@
 """Application services: everything the API and the voice tools need. Python computes every number here."""
 from __future__ import annotations
 
+import json
 import secrets
 import uuid
 from dataclasses import dataclass
@@ -189,14 +190,38 @@ async def dashboard(m: dict, jev_crosscheck=None) -> dict:
 
 # ---- offers ---------------------------------------------------------------------------------------
 
-async def make_offers(m: dict, session_id: Optional[str]) -> dict:
+async def request_suitability(m: dict) -> dict:
+    """Merchant-initiated loans: no gap needed and no alert opt-in (asking is the consent), but the same
+    guards: no structural decline, vintage, no active loan, and the daily-repayment cap from forecast sales."""
     a = await analyse(m)
-    s = a.gap.suitability
+    g = a.gap
+    s = G.suitability(g, m["vintage_months"], True, (await active_loan(m["id"])) is not None,
+                      get_settings().repay_cap_pct)
+    reasons = [r for r in s["reasons"] if r != "NO_GAP"]
+    return {**s, "reasons": reasons, "passed": not reasons}
+
+
+async def safe_amount(m: dict, max_daily_rs: int) -> int:
+    """Largest amount (₹5k steps, up to ₹2 L) the cheapest lender can fund within the daily cap."""
+    lenders = await db.fetch_all("SELECT * FROM lenders ORDER BY apr_bps LIMIT 1")
+    best = 0
+    for amt in range(5000, 200001, 5000):
+        if lenders and quote(lenders[0], amt, max_daily_rs):
+            best = amt
+        else:
+            break
+    return best
+
+
+async def make_offers(m: dict, session_id: Optional[str], amount_rs: Optional[int] = None) -> dict:
+    a = await analyse(m)
+    s = await request_suitability(m) if amount_rs else a.gap.suitability
     if not s or not s["passed"]:
         reasons = s["reasons"] if s else ["NO_GAP"]
         raise DomainError("NOT_SUITABLE", "No offer for this merchant right now", 409, {"reasons": reasons})
+    need = amount_rs or s["need_rs"]
     lenders = await db.fetch_all("SELECT * FROM lenders ORDER BY id")
-    qs = rank([q for q in (quote(le, s["need_rs"], s["max_daily_rs"]) for le in lenders) if q])
+    qs = rank([q for q in (quote(le, need, s["max_daily_rs"]) for le in lenders) if q])
     if not qs:
         raise DomainError("NOT_SUITABLE", "No lender can fit the repayment cap", 409, {"reasons": ["NO_QUOTE"]})
     set_id = str(uuid.uuid4())
@@ -222,7 +247,8 @@ async def offer_row(offer_id: str) -> dict:
     except ValueError as e:
         raise DomainError("OFFER_NOT_FOUND", "Unknown offer", 404) from e
     r = await db.fetch_one(
-        "SELECT o.*, os.merchant_id, os.expires_at, le.name AS lender_name, le.cooling_off_days, le.grievance "
+        "SELECT o.*, os.merchant_id, os.expires_at, le.name AS lender_name, le.cooling_off_days, le.grievance, "
+        "le.kind, le.tat_days, le.docs "
         "FROM offers o JOIN offer_sets os ON os.id=o.offer_set_id JOIN lenders le ON le.id=o.lender_id WHERE o.id=:o",
         o=offer_id)
     if not r:
@@ -233,8 +259,12 @@ async def offer_row(offer_id: str) -> dict:
 
 
 def offer_out(r: dict) -> dict:
+    docs = r.get("docs")
     return {"id": str(r["id"]), "lender": {"id": r["lender_id"], "name": r["lender_name"],
-                                           "cooling_off_days": r["cooling_off_days"], "grievance": r["grievance"]},
+                                           "cooling_off_days": r["cooling_off_days"], "grievance": r["grievance"],
+                                           **({"kind": r["kind"], "tat_days": r["tat_days"],
+                                               "docs": docs if isinstance(docs, list) else json.loads(docs or "[]")}
+                                              if r.get("kind") else {})},
             "amount_paise": r["amount_paise"], "apr_bps": r["apr_bps"], "tenor_days": r["tenor_days"],
             "daily_paise": r["daily_paise"], "fee_paise": r["fee_paise"], "total_cost_paise": r["total_cost_paise"],
             "total_repay_paise": r["daily_paise"] * r["tenor_days"], "rank": r["rank"]}
@@ -243,7 +273,7 @@ def offer_out(r: dict) -> dict:
 async def offer_set(set_id: str) -> dict:
     s = await db.fetch_one("SELECT * FROM offer_sets WHERE id=:i", i=set_id)
     rows = await db.fetch_all(
-        "SELECT o.*, le.name AS lender_name, le.cooling_off_days, le.grievance FROM offers o "
+        "SELECT o.*, le.name AS lender_name, le.cooling_off_days, le.grievance, le.kind, le.tat_days, le.docs FROM offers o "
         "JOIN lenders le ON le.id=o.lender_id WHERE o.offer_set_id=:i ORDER BY o.rank", i=set_id)
     return {"id": str(s["id"]), "ranking_rule": s["ranking_rule"], "expires_at": s["expires_at"].isoformat(),
             "offers": [offer_out(r) for r in rows]}
@@ -262,7 +292,7 @@ async def kfs(offer_id: str, lang: str = "hi") -> dict:
 
 # ---- consent gate, OTP, booking -------------------------------------------------------------------
 
-REQUIRED_STEPS = ["KFS_ACK", "CONSENT_GIVEN", "CONFIRM_TAP"]
+REQUIRED_STEPS = ["LENDER_APPROVED", "KFS_ACK", "CONSENT_GIVEN", "CONFIRM_TAP"]
 
 
 async def missing_steps(merchant_id: str, session_id: str, offer_id: str) -> list[str]:

@@ -23,10 +23,10 @@ INSERT INTO festivals (day, name, region, uplift_pct) VALUES
   ('2026-11-06', 'Dhanteras', 'IN', 40),
   ('2026-11-08', 'Diwali', 'IN', 60),
   ('2026-11-15', 'Chhath', 'IN', 15);
-INSERT INTO lenders (id, name, apr_bps, fee_bps, cooling_off_days, grievance) VALUES
-  ('lender_a', 'Lender A (mock NBFC)', 2100, 200, 3, 'grievance@lender-a.example · 1800-000-0001'),
-  ('lender_b', 'Lender B (mock NBFC)', 2400, 100, 3, 'grievance@lender-b.example · 1800-000-0002'),
-  ('lender_c', 'Lender C (mock NBFC)', 1950, 300, 5, 'grievance@lender-c.example · 1800-000-0003');
+INSERT INTO lenders (id, name, apr_bps, fee_bps, cooling_off_days, grievance, kind, tat_days, docs) VALUES
+  ('lender_a', 'Lender A (mock fintech NBFC)', 2400, 200, 3, 'grievance@lender-a.example · 1800-000-0001', 'FINTECH_NBFC', 1, '["KYC", "INCOME"]'),
+  ('lender_b', 'Lender B (mock NBFC-MFI)', 2170, 100, 3, 'grievance@lender-b.example · 1800-000-0002', 'NBFC_MFI', 3, '["KYC", "BUSINESS", "INCOME"]'),
+  ('lender_c', 'Lender C (mock bank · Mudra Shishu)', 1150, 0, 5, 'grievance@lender-c.example · 1800-000-0003', 'BANK_MUDRA', 10, '["KYC", "BUSINESS", "INCOME", "PHOTO"]');
 INSERT INTO merchants (id, slug, display_name, category, city, lang, vintage_months, credit_alert_opt_in, demo_role, created_at) VALUES
   ('787e0b26-8940-5fc6-a639-529df96228e2', 'ramesh-kirana', 'Ramesh Kirana', 'kirana', 'Meerut', 'hi', 46, true, 'HERO: seasonal Diwali gap, first-time borrower', '2026-01-15T10:00:00Z'),
   ('a821db3f-dfb3-5879-b3df-3a2ecad08ac0', 'sunita-medical', 'Sunita Medical', 'pharmacy', 'Lucknow', 'hi', 70, true, 'SERVICING: existing ₹2 L loan at ₹500/day', '2026-01-15T10:00:00Z'),

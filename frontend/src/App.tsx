@@ -18,6 +18,7 @@ export default function App() {
   const set = useStore((s) => s.set);
   const merchantId = useStore((s) => s.merchantId);
   const lang = useStore((s) => s.lang);
+  const device = useStore((s) => s.device);
   const [judgeTab, setJudgeTab] = useState<"workflow" | "ai" | "ledger">("workflow");
 
   useEffect(() => saveLang(lang), [lang]);
@@ -38,10 +39,12 @@ export default function App() {
       ) : !merchantId ? (
         <Login />
       ) : (
-        <main className={`stage ${panelOpen ? "" : "no-panel"}`}>
-          <section className="col-left">
-            <Soundbox />
-          </section>
+        <main className={`stage ${panelOpen ? "" : "no-panel"} ${device === "phone" ? "phone-only" : ""}`}>
+          {device === "soundbox" && (
+            <section className="col-left">
+              <Soundbox />
+            </section>
+          )}
           <section className="col-centre">
             <PhoneApp />
           </section>

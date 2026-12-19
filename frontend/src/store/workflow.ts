@@ -22,9 +22,9 @@ export type Turn = {
 };
 
 export type JourneyState =
-  | "IDLE" | "ALERTED" | "OFFERS" | "KFS" | "KFS_ACKED" | "CONSENTED" | "CONFIRMED" | "OTP" | "BOOKED"
+  | "IDLE" | "ALERTED" | "ASKED" | "OFFERS" | "APPLYING" | "KYC" | "APPROVED" | "KFS" | "KFS_ACKED" | "CONSENTED" | "CONFIRMED" | "OTP" | "BOOKED"
   | "RISK" | "HANDOFF" | "DECLINED" | "CANCELLED";
-export const JOURNEY: JourneyState[] = ["IDLE", "ALERTED", "OFFERS", "KFS", "KFS_ACKED", "CONSENTED", "CONFIRMED", "OTP", "BOOKED"];
+export const JOURNEY: JourneyState[] = ["IDLE", "ASKED", "OFFERS", "APPLYING", "KYC", "APPROVED", "KFS", "KFS_ACKED", "CONSENTED", "CONFIRMED", "OTP", "BOOKED"];
 
 export type WfEvent = { id: number; at: number; node: NodeId | "journey" | "nightly"; text: string; tone?: "ok" | "warn" | "bad" };
 
@@ -132,6 +132,7 @@ export const wf = {
     setW((s) => (s.nightly.status === "done" || s.nightly.status === "running" ? { nightly: { ...s.nightly, delivered: true } } : {}));
   },
   transcript(text: string) {
+    if (/loan chahiye|paise chahiye/i.test(text) && W().journey === "IDLE") journey("ASKED");
     if (!W().turn) begin("voice", "Voice question");
     const t = W().turn!;
     if (t.source === "voice") {
@@ -206,9 +207,12 @@ export const wf = {
     const j = JOURNEY_FROM_LEDGER[type];
     if (j) journey(j);
   },
+  pii(items: string, where: string) {
+    log("guard", `PII shield: ${items} masked${where ? ` (${short(where, 50)})` : ""}`, "ok");
+  },
   screen(screen: string) {
     if (screen === "S3") journey("OFFERS");
-    else if (screen === "S2" && W().journey === "IDLE") journey("ALERTED");
+    else if (screen === "S2" && W().journey === "IDLE") journey("ASKED");
   },
   error(code: string, message: string) {
     if (W().turn) {
@@ -249,8 +253,12 @@ export const wf = {
 };
 
 const JOURNEY_FROM_LEDGER: Record<string, JourneyState> = {
-  ALERT_SHOWN: "ALERTED",
-  OFFER_SELECTED: "KFS",
+  ALERT_SHOWN: "ASKED",
+  OFFER_SELECTED: "OFFERS",
+  APP_STARTED: "APPLYING",
+  DIGILOCKER_CONSENT: "APPLYING",
+  KYC_VERIFIED: "KYC",
+  LENDER_APPROVED: "APPROVED",
   KFS_PLAYED: "KFS",
   KFS_COMPREHENSION: "KFS_ACKED",
   CONSENT_GIVEN: "CONSENTED",

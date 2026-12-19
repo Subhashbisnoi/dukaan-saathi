@@ -22,7 +22,7 @@ const META: Record<NodeId, { title: string; tech: string; icon: string }> = {
   orch: { title: "Orchestrator", tech: "Conversation state machine", icon: "◎" },
   tools: { title: "Tools", tech: "Sales · forecast · offers · KFS · loan", icon: "⚙" },
   compose: { title: "Reply composer", tech: "OpenAI chat · fixed templates for money facts", icon: "✎" },
-  guard: { title: "Guardrails", tech: "Every ₹ figure checked against tool facts · policy", icon: "⛨" },
+  guard: { title: "Guardrails", tech: "₹ figures checked against tool facts · IDs/OTPs masked before AI", icon: "⛨" },
   tts: { title: "Text → speech", tech: "OpenAI TTS → Soundbox speaker", icon: "🔊" },
   ledger: { title: "Consent ledger", tech: "Append-only, hash-chained audit log", icon: "⛓" },
 };
@@ -30,7 +30,11 @@ const META: Record<NodeId, { title: string; tech: string; icon: string }> = {
 const JOURNEY_LABEL: Record<JourneyState, string> = {
   IDLE: "Idle",
   ALERTED: "Alert",
+  ASKED: "Asked / alert",
   OFFERS: "Offers",
+  APPLYING: "Applying",
+  KYC: "KYC done",
+  APPROVED: "Approved",
   KFS: "KFS read",
   KFS_ACKED: "Understood",
   CONSENTED: "Consent",
@@ -65,6 +69,7 @@ function StatusDot({ st, icon }: { st: NodeState; icon: string }) {
 }
 
 function Pipeline({ turn }: { turn: Turn | null }) {
+  const device = useStore((s) => s.device);
   const journey = useWorkflow((s) => s.journey);
   const nodes = turn?.nodes;
   return (
@@ -73,7 +78,8 @@ function Pipeline({ turn }: { turn: Turn | null }) {
         const st: NodeState = nodes?.[id] ?? { status: "idle" };
         const next = i < NODES.length - 1 ? (nodes?.[NODES[i + 1]] ?? { status: "idle" }) : null;
         const flowing = !!next && (next.status === "running" || (st.status === "done" && next.status === "done"));
-        const m = META[id];
+        const m = id === "mic" && device === "phone" ? { ...META.mic, title: "Phone mic", tech: "Push-to-talk inside the Paytm for Business app" }
+          : id === "tts" && device === "phone" ? { ...META.tts, tech: "OpenAI TTS → phone speaker" } : META[id];
         return (
           <div key={id} className={`wf-node ${st.status}`}>
             <div className="wf-rail">

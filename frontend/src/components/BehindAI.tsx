@@ -135,6 +135,20 @@ function Item({ item }: { item: FeedItem }) {
         </div>
       );
     }
+    case "pii":
+      return (
+        <div className="feed-item">
+          <div className="fh">
+            <span className="tag" style={{ background: "#fff4e5", color: "#8a4b00" }}>PII shield</span>
+            <span className="cap">{item.where}</span>
+          </div>
+          <div className="row" style={{ flexWrap: "wrap", gap: 4 }}>
+            {item.items.map((x, i) => (
+              <span key={i} className="chip mono" style={{ background: "#fff" }}>{x.kind} {x.masked}</span>
+            ))}
+          </div>
+        </div>
+      );
     case "latency":
       return null; // shown in the header block
     default:

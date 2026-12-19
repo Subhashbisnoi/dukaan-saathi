@@ -1,5 +1,5 @@
-// Demo run: drives one complete journey end to end against the real backend,
-// the same way a merchant would (spoken phrases are sent as text, taps as UI actions).
+// Demo run: drives one complete journey end to end against the real backend, the same way a merchant would:
+// spoken phrases are sent as text; taps click the real on-screen buttons (DigiLocker, OTP verify, camera, submit).
 import { create } from "zustand";
 import { useStore } from "./useStore";
 import {
@@ -10,10 +10,10 @@ import {
   login,
   newIdempotencyKey,
   resetDemo,
-  runNightly,
   selectOffer,
   sendText,
 } from "./controller";
+import type { AppStepKey } from "../api/types";
 import { stopReply, unlockAudio } from "../lib/audio";
 import { inr } from "../lib/format";
 
@@ -28,17 +28,24 @@ export type DemoStep = {
 };
 
 export const DEMO_STEPS: DemoStep[] = [
-  { id: "reset", title: "Fresh start", actor: "system", note: "Clean slate: the merchant logs in, Saathi discloses it is an AI." },
-  { id: "nightly", title: "Nightly AI scan", actor: "system", note: "Forecast → gap classifier → suitability. A cash gap is found and pushed to the Soundbox." },
-  { id: "why", title: "“Kyun kam hogi?”", actor: "merchant-voice", note: "The merchant asks why. Intent router → forecast drivers → grounded reply." },
-  { id: "offers", title: "“Offers dikhao”", actor: "merchant-voice", note: "Suitability check, then offers from several lenders, ranked by total cost (no lender favoured)." },
-  { id: "select", title: "Picks an offer", actor: "merchant-tap", note: "The merchant chooses. Saathi reads the Key Fact Statement aloud, line by line." },
+  { id: "reset", title: "Fresh start", actor: "system", note: "The merchant opens Paytm for Business. Saathi discloses it is an AI. Everything below runs on the phone: mic in, speaker out." },
+  { id: "ask", title: "“Mujhe 25 hazaar ka loan chahiye”", actor: "merchant-voice", note: "The merchant asks in their own words. The forecast caps the amount at what daily sales can safely repay, then offers from 3 lender types are ranked by total cost." },
+  { id: "select", title: "Picks the cheapest", actor: "merchant-tap", note: "The bank/Mudra loan is cheapest but needs the most paperwork: the part rural merchants get stuck on. Saathi starts the application and points at what to tap." },
+  { id: "pii", title: "Tries to say the Aadhaar number", actor: "merchant-voice", note: "PII shield: the number is masked before the AI, the database or the screen sees it, and Saathi tells them not to say IDs aloud." },
+  { id: "kyc", title: "KYC with DigiLocker", actor: "merchant-tap", note: "One consent tap. The OTP is auto-read from SMS into the box; never spoken. DigiLocker returns Aadhaar masked, so the full number never reaches us." },
+  { id: "business", title: "Checks shop details", actor: "merchant-tap", note: "Kind of shop, monthly sales and Udyam are pre-filled from Paytm. The merchant only taps how old the shop is, then confirms." },
+  { id: "income", title: "Account Aggregator consent", actor: "merchant-tap", note: "Proof of income without a passbook photo: a one-time, purpose-bound AA consent, approved with a tap and an auto-read OTP." },
+  { id: "photos", title: "Shop photo + selfie", actor: "merchant-tap", note: "Camera only for what the lender must see. Images are hashed and thrown away after the check; only the result is kept." },
+  { id: "submit", title: "Sends the application", actor: "merchant-tap", note: "22 fields: Saathi filled most of them, the merchant typed nothing. The (simulated) lender approves; the Key Fact Statement is read aloud." },
   { id: "ack", title: "“Samajh gaya”", actor: "merchant-tap", note: "KFS acknowledged. Saathi checks understanding with one question." },
   { id: "understood", title: "Answers the check", actor: "merchant-voice", note: "Comprehension is scored, not assumed, and written to the consent ledger." },
   { id: "consent", title: "“Haan, mujhe ye loan chahiye”", actor: "merchant-voice", note: "Explicit consent only. Saathi reads the terms back before anything is booked." },
   { id: "confirm", title: "Taps Confirm", actor: "merchant-tap", note: "A separate confirm tap, then an OTP: consent is never inferred from one sentence." },
-  { id: "otp", title: "Enters OTP · booked", actor: "merchant-tap", note: "The server checks every ledger step before booking. Cooling-off period is stated." },
+  { id: "otp", title: "OTP · booked", actor: "merchant-tap", note: "The server checks every ledger step (lender approval, KFS, consent, confirm) before booking. Cooling-off is stated." },
 ];
+
+/** UIDAI test-range number with a valid checksum, so the PII shield recognises it. Synthetic. */
+const DEMO_SPOKEN_AADHAAR = "9999 0000 3159";
 
 type Status = "idle" | "running" | "done" | "error";
 
@@ -163,6 +170,18 @@ async function say(actor: Actor, text: string, id: number, ms = 1300) {
   await sleep(ms, id);
 }
 
+/** Tap a real on-screen control (it must be enabled), like the merchant would. */
+async function press(sel: string, id: number, ms = 12_000) {
+  await until(() => {
+    const el = document.querySelector<HTMLButtonElement>(`[data-demo="${sel}"]`);
+    return !!el && !el.disabled;
+  }, ms, `the “${sel}” button`, id);
+  await tap(sel, id);
+  document.querySelector<HTMLElement>(`[data-demo="${sel}"]`)?.click();
+}
+
+const onStep = (k: AppStepKey) => () => S().application?.step === k && S().application?.status === "DRAFT";
+
 function go(i: number) {
   D().set({ step: i, line: null });
 }
@@ -192,60 +211,105 @@ export async function startDemo() {
     await until(() => !!S().sessionId && S().wsStatus === "open" && !!S().dashboard, 20_000, "the session", id);
     await sleep(900, id);
 
-    // 2. Nightly batch finds the gap and pushes the alert.
-    go(1);
-    await say("system", "Raat ka AI scan chal raha hai…", id, 600);
-    const tick = S().alertTick;
-    const before = lastFeedId();
-    await runNightly();
-    await until(() => S().alertTick > tick, 20_000, "the alert", id);
-    D().set({ line: { actor: "saathi", text: "Naya sandesh: cash ki kami ka alert" } });
-    await awaitReply(before, id);
-
-    // 3–4. The merchant asks why, then for offers.
     const ask = async (text: string, ms = 1400) => {
       await say("merchant-voice", text, id, ms);
       const b = lastFeedId();
       sendText(text);
       await awaitReply(b, id);
     };
-    go(2);
-    await ask("Kyun kam hogi?");
-    go(3);
-    await ask("Offers dikhao");
+
+    // 2. The merchant asks for a loan; the forecast sets a safe amount; offers are ranked by total cost.
+    go(1);
+    await ask("Mujhe 25 hazaar ka loan chahiye, Diwali ke maal ke liye", 1800);
     await until(() => S().screen === "S3" && !!S().offerSet?.offers.length, 10_000, "the offers", id);
 
-    // 5. Pick the top-ranked (cheapest total cost) offer; KFS is read aloud.
-    go(4);
+    // 3. Pick the top-ranked (cheapest total cost) offer; the application starts.
+    go(2);
     const offers = [...(S().offerSet?.offers ?? [])].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
     const offer = offers[0];
     await say("merchant-tap", `${offer.lender?.name ?? "Lender"} · ${inr(offer.amount_paise)} chuna`, id, 900);
     await tap(`offer-${offer.id}`, id);
     let b = lastFeedId();
     selectOffer(offer);
-    await until(() => S().screen === "S4", 10_000, "the Key Fact Statement", id);
-    D().set({ line: { actor: "saathi", text: "Loan ki zaroori baatein padh raha hoon…" } });
+    await until(() => S().screen === "S8" && !!S().application, 10_000, "the application", id);
     await awaitReply(b, id);
 
-    // 6. Acknowledge the KFS; Saathi asks a comprehension question.
+    // 4. The merchant starts reading out the Aadhaar number: masked, discarded, gently stopped.
+    go(3);
+    await ask(`Mera aadhaar ${DEMO_SPOKEN_AADHAAR} hai`, 1600);
+
+    // 5. KYC via DigiLocker: consent tap → OTP auto-read → Verify.
+    go(4);
+    await say("merchant-tap", "DigiLocker dabaya", id, 700);
+    await press("kyc-digilocker", id);
+    await press("dl-allow", id);
+    b = lastFeedId();
+    await until(() => S().appSheet === "otp", 10_000, "the OTP sheet", id);
+    await press("otp-verify", id);
+    await until(onStep("BUSINESS"), 10_000, "KYC", id);
+    await awaitReply(b, id);
+
+    // 6. Business details: one tap for the shop's age, one to confirm.
     go(5);
+    await say("merchant-tap", "“5+ saal” chuna", id, 700);
+    b = lastFeedId();
+    await press("biz-year-5", id);
+    await awaitReply(b, id);
+    b = lastFeedId();
+    await press("biz-confirm", id);
+    await until(onStep("INCOME"), 10_000, "the income step", id);
+    await awaitReply(b, id);
+
+    // 7. Account Aggregator consent.
+    go(6);
+    await say("merchant-tap", "“Sahmati dein” dabaya", id, 700);
+    await press("aa-approve", id);
+    b = lastFeedId();
+    await until(() => S().appSheet === "otp", 10_000, "the OTP sheet", id);
+    await press("otp-verify", id);
+    await until(onStep("PHOTO"), 10_000, "the photo step", id);
+    await awaitReply(b, id);
+
+    // 8. Shop photo and selfie.
+    go(7);
+    for (const kind of ["SHOP", "SELFIE"] as const) {
+      await say("merchant-tap", kind === "SHOP" ? "Dukaan ki photo" : "Selfie", id, 600);
+      await press(`doc-${kind}`, id);
+      b = lastFeedId();
+      await press("cam-shutter", id);
+      await until(() => !!S().application?.docs?.[kind], 12_000, `the ${kind.toLowerCase()} check`, id);
+      await awaitReply(b, id);
+    }
+
+    // 9. Review and submit → lender decision → KFS read aloud.
+    go(8);
+    await until(onStep("REVIEW"), 10_000, "the review", id);
+    await say("merchant-tap", "Bhej diya", id, 700);
+    b = lastFeedId();
+    await press("app-submit", id);
+    await until(() => S().screen === "S4", 15_000, "the lender's decision", id);
+    D().set({ line: { actor: "saathi", text: "Manzoor! Loan ki zaroori baatein padh raha hoon…" } });
+    await awaitReply(b, id);
+
+    // 10. Acknowledge the KFS; Saathi asks a comprehension question.
+    go(9);
     await say("merchant-tap", "“Samajh gaya” dabaya", id, 700);
     await tap("kfs-ack", id);
     b = lastFeedId();
     kfsAck();
     await awaitReply(b, id);
 
-    // 7. Answer it correctly.
-    go(6);
+    // 11. Answer it correctly.
+    go(10);
     await ask(`Roz ${inr(offer.daily_paise)} katenge`);
 
-    // 8. Explicit consent → read-back → S5.
-    go(7);
+    // 12. Explicit consent → read-back → S5.
+    go(11);
     await ask("Haan, mujhe ye loan chahiye", 1600);
     await until(() => S().screen === "S5", 10_000, "the confirm screen", id);
 
-    // 9. Confirm tap → OTP.
-    go(8);
+    // 13. Confirm tap → OTP.
+    go(12);
     await say("merchant-tap", "Confirm dabaya", id, 700);
     await tap("confirm", id);
     b = lastFeedId();
@@ -254,8 +318,8 @@ export async function startDemo() {
     check(id);
     await awaitReply(b, id, 8000);
 
-    // 10. Type the OTP and accept.
-    go(9);
+    // 14. OTP (auto-filled) and accept.
+    go(13);
     const otp = S().confirm?.demo_otp ?? "";
     if (!/^\d{6}$/.test(otp)) throw new Error("No demo OTP returned");
     D().set({ otpFill: otp, line: { actor: "merchant-tap", text: `OTP ${otp}` } });

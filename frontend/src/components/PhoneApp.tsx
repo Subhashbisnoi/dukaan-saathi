@@ -11,6 +11,9 @@ import { S5Confirm } from "../screens/S5Confirm";
 import { S6Success } from "../screens/S6Success";
 import { S7Dashboard } from "../screens/S7Dashboard";
 import { RiskGuard } from "../screens/RiskGuard";
+import { S8Application } from "../screens/S8Application";
+import { AppSheets } from "./AppSheets";
+import { VoiceDock, useGuideSpot } from "./VoiceDock";
 import p4bLogo from "../assets/paytm-for-business.svg";
 import { IconBack, IconBank, IconBell, IconChevronDown, IconHelp, IconHome, IconQr, IconRupee, IconSparkle } from "./Icons";
 
@@ -22,6 +25,7 @@ const SCREENS: Record<CentreScreen, { el: () => JSX.Element; title: TKey; back: 
   S6: { el: S6Success, title: "ph.t.S6", back: "S7" },
   S7: { el: S7Dashboard, title: "ph.t.S7", back: "S7" },
   RISK: { el: RiskGuard, title: "ph.t.RISK", back: "S7" },
+  S8: { el: S8Application, title: "ph.t.S8", back: "S3" },
 };
 
 function StatusBar() {
@@ -61,12 +65,14 @@ export function PhoneApp() {
   const gap = dashboard?.gap;
   const hasAlert = !!alert || (!!gap && gap.final_class !== "NONE" && gap.gap_paise > 0);
   const demoOnly = () => toast("info", t("p4b.demoOnly"));
+  const device = useStore((s) => s.device);
+  useGuideSpot();
 
   const saathiOn = screen === "S2" || screen === "RISK";
-  const loanOn = ["S3", "S4", "S5", "S6"].includes(screen);
+  const loanOn = ["S3", "S4", "S5", "S6", "S8"].includes(screen);
 
   return (
-    <div className="phone">
+    <div className={`phone ${device === "phone" ? "with-dock" : ""}`}>
       <StatusBar />
 
       {isHome ? (
@@ -120,6 +126,9 @@ export function PhoneApp() {
           </motion.div>
         </AnimatePresence>
       </div>
+
+      {device === "phone" && <VoiceDock />}
+      <AppSheets />
 
       <nav className="p4b-nav">
         <button className={isHome ? "on" : ""} onClick={() => set({ screen: "S7" })}>

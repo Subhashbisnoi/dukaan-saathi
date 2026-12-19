@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import json
+import re
 import time
 import uuid
 from collections import OrderedDict
@@ -10,7 +12,8 @@ from datetime import date
 from typing import Any, Awaitable, Callable, Optional
 
 from .. import db
-from ..domain import ledger, service
+from ..domain import apply as A
+from ..domain import ledger, pii, service
 from ..domain.service import DomainError
 from ..money import inr, pct, words_en
 from . import clients, decisions
@@ -71,6 +74,8 @@ class Session:
         self.audio_buf = bytearray()
         self.audio_mime = "audio/webm"
         self.kfs_task: Optional[asyncio.Task] = None
+        self.app: Optional[dict] = None       # loan application being filled (see domain/apply.py)
+        self.purpose: Optional[str] = None
 
     # ---------- plumbing ----------
     async def send(self, msg: dict) -> None:
@@ -162,6 +167,10 @@ class Session:
         async with self.lock:
             stages = stages or {}
             t_total = time.perf_counter()
+            # PII shield: everything after this line (AI models, DB, screen) sees masked text only.
+            text, found = pii.mask_text(text, otp=self.state == "APPLYING" and bool(self.app and self.app.get("otp_public")))
+            if found:
+                await self.send({"t": "panel.pii", "items": pii.public(found), "where": "before AI and storage"})
             await self.send({"t": "turn.transcript", "text": text})
             self.turn_idx += 1
             self.turn_id = str(uuid.uuid4())
@@ -178,7 +187,7 @@ class Session:
                 intent = decisions.rules_intent(text) if decisions.rules_intent(text) != "OFF_TOPIC" else "CLARIFY"
             if mood and (mood.get("frustration") or 0) >= 1.5:
                 intent = "HUMAN"
-            reply, meta = await self.handle(intent, text, stages)
+            reply, meta = await self.handle(intent, text, stages, found)
             stages["total_before_tts"] = int((time.perf_counter() - t_total) * 1000) + stages.get("asr", 0)
             await self.speak(reply, stages, kfs=meta.get("kfs", False))
             stages["total"] = int((time.perf_counter() - t_total) * 1000) + stages.get("asr", 0)
@@ -188,7 +197,7 @@ class Session:
             await db.execute("UPDATE conversations SET state=:s, selected_offer_id=:o WHERE id=:i", s=self.state,
                              o=self.offer["id"] if self.offer else None, i=self.id)
 
-    async def on_ui(self, action: str, offer_id: Optional[str]) -> None:
+    async def on_ui(self, action: str, offer_id: Optional[str], value: Optional[str] = None) -> None:
         mapping = {"show_offers": "SHOW_OFFERS", "why_gap": "ASK_WHY_GAP", "dismiss": "DISMISS"}
         async with self.lock:
             stages: dict = {}
@@ -201,6 +210,8 @@ class Session:
                 reply, meta = await self.kfs_ack(offer_id)
             elif action == "confirm" and offer_id:
                 reply, meta = await self.confirm(offer_id)
+            elif action.startswith("app_") and self.state == "APPLYING":
+                reply, meta = await self.on_app_ui(action, value)
             else:
                 return
             await self.speak(reply, stages, kfs=meta.get("kfs", False))
@@ -208,9 +219,15 @@ class Session:
             await self.send({"t": "panel.latency", "stages": stages})
 
     # ---------- intent handlers ----------
-    async def handle(self, intent: str, text: str, stages: dict) -> tuple[str, dict]:
+    async def handle(self, intent: str, text: str, stages: dict, found: Optional[list] = None) -> tuple[str, dict]:
         t0 = time.perf_counter()
         try:
+            if self.state == "APPLYING" and intent not in ("HUMAN", "RATE_NEGOTIATION"):
+                return await self.h_apply(text, found or [], intent)
+            if self.state == "ASK_AMOUNT" and intent not in ("HUMAN", "DISAGREE_OR_CHANGE", "DISMISS"):
+                return await self.h_request(text)
+            if intent == "LOAN_REQUEST":
+                return await self.h_request(text)
             if self.state == "KFS_ACKED_CHECK" and not text.startswith("[tap:"):
                 if intent == "AGREE":
                     await self.log_event("KFS_COMPREHENSION", {"offer_id": self.offer["id"], "skipped": True})
@@ -330,9 +347,14 @@ class Session:
         if o["merchant_id"] != self.mid:
             raise DomainError("OFFER_NOT_FOUND", "Offer belongs to another merchant", 404)
         self.offer = service.offer_out(o)
-        self.state = "KFS"
         await self.log_event("OFFER_SELECTED", {"offer_id": offer_id, "lender_id": o["lender_id"],
                                                 "rank": o["rank"], "by": "merchant_tap"})
+        if not await db.fetch_one("SELECT id FROM applications WHERE offer_id=:o AND status='APPROVED'", o=offer_id):
+            return await self.start_application(offer_id)
+        return await self.play_kfs(offer_id)
+
+    async def play_kfs(self, offer_id: str) -> tuple[str, dict]:
+        self.state = "KFS"
         doc = await self.tool("render_kfs", lambda: service.kfs(offer_id))
         if not doc["valid"]:
             return "Is offer ki jaankari mein gadbad hai, isliye abhi nahi padh sakta. Team ko bata diya hai.", {}
@@ -477,12 +499,272 @@ class Session:
         return text, {}
 
     async def h_dismiss(self, intent: str) -> tuple[str, dict]:
-        if self.state in ("ALERTED", "OFFERS", "KFS", "KFS_ACKED", "KFS_ACKED_CHECK", "CONSENTED"):
+        if self.state in ("ALERTED", "OFFERS", "ASK_AMOUNT", "APPLYING", "KFS", "KFS_ACKED", "KFS_ACKED_CHECK",
+                          "CONSENTED"):
             await self.log_event("DECLINED", {"state": self.state, "offer_id": self.offer["id"] if self.offer else None})
             self.state, self.offer = "IDLE", None
             await self.send({"t": "ui.show", "screen": "S7", "payload": await service.dashboard(self.m)})
             return "Koi baat nahi. Jab zaroorat ho, bas puchh lijiye.", {}
         return "Theek hai.", {}
+
+    # ---------- merchant asks for a loan ----------
+    async def h_request(self, text: str) -> tuple[str, dict]:
+        amt = A._amount_rs(text)
+        purpose = _purpose(text) or self.purpose
+        s = await self.tool("check_suitability", lambda: service.request_suitability(self.m))
+        if "GAP_NOT_SEASONAL" in s["reasons"]:
+            self.state = "IDLE"
+            return await self.h_offers({})          # same risk guard as before: no offer on a declining trend
+        if "ACTIVE_LOAN" in s["reasons"]:
+            self.state = "IDLE"
+            return "Aapka ek loan abhi chal raha hai. Pehle use poora hone dijiye, phir naya aavedan karenge.", {}
+        if "VINTAGE_UNDER_6_MONTHS" in s["reasons"]:
+            self.state = "IDLE"
+            return "Lender kam se kam chhe mahine ki Paytm bikri dekhte hain. Thoda ruk kar phir koshish karein.", {}
+        if not s["passed"]:
+            self.state = "IDLE"
+            return "Abhi aapki bikri ke hisaab se roz ki kisht surakshit nahi lagti, isliye loan ka sujhav nahi doonga.", {}
+        cap = await self.tool("safe_amount", lambda: service.safe_amount(self.m, s["max_daily_rs"]))
+        if not amt:
+            self.state, self.purpose = "ASK_AMOUNT", purpose
+            return (f"Zaroor. Kitne paise chahiye, aur kis kaam ke liye? Aapki bikri dekh kar {inr(cap * 100)} tak "
+                    f"ka loan roz ki chhoti kisht mein aaram se chuk sakta hai."), {}
+        amt = max(10000, -(-amt // 5000) * 5000)
+        note = ""
+        if amt > cap:
+            note = (f"{inr(amt * 100)} ki kisht aapki bikri par bhaari padegi. {inr(cap * 100)} tak surakshit hai, "
+                    f"isliye utne ke offers dikha raha hoon. ")
+            amt = cap
+        try:
+            os_ = await self.tool("get_lender_offers", lambda: service.make_offers(self.m, self.id, amount_rs=amt))
+        except DomainError:
+            self.state = "IDLE"
+            return "Abhi koi lender ye rakam nahi de paaya. Main team ko bata deta hoon.", {}
+        self.offer_set, self.offer, self.state, self.purpose = os_, None, "OFFERS", purpose
+        await self.send({"t": "ui.show", "screen": "S3", "payload": os_})
+        n = len(os_["offers"])
+        return (note + f"{n} lenders ke offers screen par hain, {inr(amt * 100)} ke liye, kul kharch ke hisaab se "
+                f"lage hain. Har offer par likha hai kaun se kaagaz chahiye; aavedan main bhar dunga. Jo theek lage, "
+                f"us par tap kijiye. Faisla aapka hai."), {}
+
+    # ---------- the application: voice + a few taps ----------
+    async def send_app(self) -> None:
+        await self.send({"t": "ui.show", "screen": "S8", "payload": A.out(self.m, self.app)})
+
+    async def start_application(self, offer_id: str) -> tuple[str, dict]:
+        self.state = "APPLYING"
+        self.app = await self.tool("start_application", lambda: A.start(self.m, self.id, offer_id, self.purpose))
+        ev = await A.log(self.m, self.id, "APP_STARTED", self.app, {"lender_id": self.app["lender"]["id"],
+                                                                     "steps": self.app["order"]})
+        await self.send({"t": "ledger.event", "seq": ev["seq"], "type": "APP_STARTED", "hash": ev["hash"], "ts": ev["ts"]})
+        await self.send_app()
+        return await self.guide(f"Achha, {self.app['lender']['name'].split(' (')[0]} ka aavedan main bharunga. Aapko kuch "
+                                f"likhna nahi hai; main batata jaunga kahan dabana hai. ")
+
+    # The voice guides; it never carries an ID number, an OTP or a consent. Those are a photo, an SMS auto-read
+    # into a box, and a tap. app_guide() says what to do next and which element to light up.
+    def app_guide(self) -> tuple[str, Optional[str]]:
+        a = self.app
+        st = a["step"]
+        lname = a["lender"]["name"].split(" (")[0]
+        if a["status"] != "DRAFT":
+            return "", None
+        otp = a.get("otp_public")
+        if otp:
+            return ("OTP aapke Paytm wale mobile par aaya aur apne aap bhar gaya. Bas 'Verify' dabaiye. "
+                    "OTP kisi ko bataiye mat, mujhe bhi nahi.", "otp-verify")
+        if st == "KYC":
+            docs = a.get("docs", {})
+            if "AADHAAR" in docs and "PAN" not in docs:
+                return "Aadhaar ho gaya. Ab PAN card ki photo lijiye: 'PAN card' wale dabbe par tap kijiye.", "doc-PAN"
+            if "PAN" in docs and "AADHAAR" not in docs:
+                return "PAN ho gaya. Ab Aadhaar card ki photo lijiye.", "doc-AADHAAR"
+            return ("Pehle pehchaan. Sabse aasaan: hara 'DigiLocker' button dabaiye, Aadhaar aur PAN wahin se aa "
+                    "jayenge. DigiLocker nahi hai to card ki photo bhi le sakte hain. Number bolna ya likhna nahi hai.",
+                    "kyc-digilocker")
+        if st == "BUSINESS":
+            if A.business_missing(a):
+                return ("Dukaan ki jaankari Paytm se bhar di hai. Bas ek baat: dukaan kitne saal purani hai? "
+                        "Neeche sahi dabba dabaiye, ya bol dijiye.", "biz-years")
+            return "Sab sahi ho to 'Haan, sahi hai' dabaiye. Kuch galat ho to bol dijiye, main badal dunga.", "biz-confirm"
+        if st == "INCOME":
+            return ("Ab kamai ka saboot. Account Aggregator se bank ki 12 mahine ki entry sirf ek baar, sirf is loan ke "
+                    "liye jayegi. Screen par sab likha hai. Theek lage to 'Sahmati dein' dabaiye.", "aa-approve")
+        if st == "PHOTO":
+            docs = a.get("docs", {})
+            if "SHOP" not in docs:
+                return "Bank dukaan dekhna chahta hai. 'Dukaan ki photo' dabaiye aur board ke saath photo lijiye.", "doc-SHOP"
+            return "Ab ek selfie. 'Selfie' dabaiye, phone seedha pakdiye aur palak jhapkaiye.", "doc-SELFIE"
+        o = A.out(self.m, a)["touch"]
+        return (f"Form taiyaar hai. {o['fields']} mein se {o['by_saathi']} cheezein maine bhari. Aapne {o['taps']} "
+                f"baar tap kiya, kuch likhna nahi pada. Ek baar dekh lijiye, phir '{lname} ko bhejein' dabaiye.",
+                "app-submit")
+
+    async def guide(self, prefix: str = "", open_: Optional[str] = None) -> tuple[str, dict]:
+        text, target = self.app_guide()
+        if target:
+            await self.send({"t": "ui.guide", "target": target, **({"open": open_} if open_ else {})})
+        return (prefix + text).strip(), {}
+
+    async def app_log(self, etype: str, extra: Optional[dict] = None) -> None:
+        ev = await A.log(self.m, self.id, etype, self.app, extra)
+        await self.send({"t": "ledger.event", "seq": ev["seq"], "type": etype, "hash": ev["hash"], "ts": ev["ts"]})
+
+    async def enter_step(self) -> None:
+        if self.app["step"] == "BUSINESS":
+            await self.tool("paytm_profile_prefill", lambda: A.business_prefill(self.m, self.app))
+        await A._save(self.app)
+        await self.send_app()
+
+    async def on_app_ui(self, action: str, value: Optional[str]) -> tuple[str, dict]:
+        a = self.app
+        if not a:
+            self.state = "IDLE"
+            return "Aavedan shuru nahi hua. Pehle ek offer chuniye.", {}
+        st = a["step"]
+        if action in ("app_stuck", "app_help"):
+            return await self.guide("Main madad karta hoon. " if action == "app_stuck" else "")
+        if action == "app_digilocker" and st == "KYC":
+            pub = A.digilocker_consent(self.m, a)
+            await self.tool("digilocker_consent", lambda: _async({"docs": ["AADHAAR (masked)", "PAN"], "otp_to": pub["to"]}))
+            await self.app_log("DIGILOCKER_CONSENT", {"docs": ["AADHAAR_MASKED", "PAN"], "purpose": "KYC for loan application",
+                                                      "by": "tap"})
+            await self.enter_step()
+            return await self.guide()
+        if action == "app_aa" and st == "INCOME":
+            pub = A.aa_consent(self.m, a)
+            await self.tool("aa_consent_request", lambda: _async({**A.AA_CONSENT, "otp_to": pub["to"]}))
+            await self.enter_step()
+            return await self.guide()
+        if action == "app_otp":
+            purpose = A.otp_check(a, value or "")
+            if not purpose:
+                return "OTP mel nahi khaya. Dobara bhejun? Screen par 'Phir bhejein' dabaiye.", {}
+            if purpose == "DIGILOCKER":
+                k = await self.tool("digilocker_fetch", lambda: _async(A.kyc_from_digilocker(self.m, a)))
+                await self.send({"t": "panel.pii", "items": [{"kind": "AADHAAR", "masked": k["aadhaar_masked"]},
+                                                             {"kind": "PAN", "masked": k["pan_masked"]}],
+                                 "where": "DigiLocker se masked aaya; raw number humare paas kabhi nahi"})
+                await self.app_log("KYC_VERIFIED", {"method": "digilocker", "aadhaar": k["aadhaar_masked"], "pan": k["pan_masked"]})
+                await self.enter_step()
+                return await self.guide(f"Pehchaan ho gayi, {k['name']} ji. ")
+            if purpose == "AA":
+                data = await self.tool("account_aggregator_fetch", lambda: A.income(self.m, a))
+                await self.app_log("AA_CONSENT", {**data["consent"], "account": data["account_masked"], "by": "tap+otp"})
+                await self.enter_step()
+                return await self.guide(f"Sahmati mil gayi. Pichhle chhe mahine mein ausat "
+                                        f"{inr(data['avg_monthly_rs'] * 100)} mahina aaya, koi bounce nahi. ")
+        if action == "app_business" and st == "BUSINESS" and value:
+            try:
+                fields = json.loads(value)
+            except (ValueError, TypeError):
+                fields = {}
+            A.business_set(a, {k: fields.get(k) for k in ("shop_type", "years", "monthly_sales_rs")}, "tap")
+            await self.enter_step()
+            return await self.guide("Theek hai. ")
+        if action == "app_biz_ok" and st == "BUSINESS":
+            if A.business_missing(a):
+                return await self.guide()
+            A.business_confirm(a)
+            await self.app_log("BUSINESS_CONFIRMED", {"udyam": a["steps"]["BUSINESS"]["data"].get("udyam"), "by": "tap"})
+            await self.enter_step()
+            return await self.guide("Theek hai. ")
+        if action == "app_submit" and st == "REVIEW":
+            return await self.submit_application()
+        return await self.guide()
+
+    async def on_document(self, kind: str, content: bytes, mime: str) -> dict:
+        """A photo arrived over REST. Read it, mask it, drop it, and tell the merchant what's next."""
+        async with self.lock:
+            a = self.app
+            if not a or self.state != "APPLYING":
+                raise DomainError("NO_APPLICATION", "Koi aavedan khula nahi hai", 409)
+            t0 = time.perf_counter()
+            tool = "document_ai_ocr" if kind in ("AADHAAR", "PAN") else ("liveness_face_match" if kind == "SELFIE" else "shop_photo_check")
+            res = await self.tool(tool, lambda: _async(A.document(self.m, a, kind, content, mime)))
+            if res.get("pii"):
+                await self.send({"t": "panel.pii", "items": res["pii"], "where": "photo se padha, turant mask; photo delete"})
+            await self.app_log("DOC_UPLOADED", {"kind": kind, "sha256": res["sha256"], "bytes": res["bytes"],
+                                                "image_stored": False, **({"pii": [p["masked"] for p in res["pii"]]} if res.get("pii") else {})})
+            if res["step_done"] and kind in ("AADHAAR", "PAN"):
+                k = a["steps"]["KYC"]["data"]
+                await self.app_log("KYC_VERIFIED", {"method": "card_photo_ocr", "aadhaar": k.get("aadhaar_masked"),
+                                                    "pan": k.get("pan_masked")})
+            if res["step_done"] and kind in ("SHOP", "SELFIE"):
+                await self.app_log("PHOTO_VERIFIED", {"liveness": 0.97, "face_match": 0.93, "geo_match": True})
+            await self.enter_step()
+            pre = {"AADHAAR": "Aadhaar padh liya, number chhupa diya aur photo mita di. ",
+                   "PAN": "PAN padh liya, photo mita di. ", "SHOP": "Dukaan ki photo theek hai. ",
+                   "SELFIE": "Selfie ho gayi, chehra Aadhaar se mil gaya. "}[kind]
+            if res["step_done"] and kind in ("AADHAAR", "PAN"):
+                pre += f"Pehchaan ho gayi, {a['steps']['KYC']['data']['name']} ji. "
+            reply, meta = await self.guide(pre)
+            stages = {"tools+llm": int((time.perf_counter() - t0) * 1000)}
+            await self.speak(reply, stages)
+            return {k: v for k, v in res.items() if k != "pii"}
+
+    async def submit_application(self) -> tuple[str, dict]:
+        a = self.app
+        await self.app_log("APP_SUBMITTED", {"lender_id": a["lender"]["id"], "fields_masked": True,
+                                             "taps": a.get("taps", 0), "typed": 0})
+        s = await service.request_suitability(self.m)
+        dec = await self.tool("lender_underwriting", lambda: A.submit(self.m, a, s["max_daily_rs"]))
+        await A._save(a)
+        await self.send_app()
+        if dec["status"] != "APPROVED":
+            await self.app_log("LENDER_REFERRED", {"reason": dec["reason"]})
+            self.state = "IDLE"
+            return "Lender ko aur jaanch chahiye. Woh 2 din mein aapko call karenge.", {}
+        await self.app_log("LENDER_APPROVED", {"lender_id": a["lender"]["id"], "sanction_ref": dec["sanction_ref"],
+                                               "amount_paise": dec["amount_paise"]})
+        kfs_text, meta = await self.play_kfs(a["offer_id"])
+        return (f"Badhai ho! {a['lender']['name'].split(' (')[0]} ne {inr(dec['amount_paise'])} manzoor kar diya. "
+                + kfs_text), meta
+
+    async def h_apply(self, text: str, found: list, intent: str) -> tuple[str, dict]:
+        """Speech while applying: help and navigation only."""
+        a = self.app
+        if not a:
+            self.state = "IDLE"
+            return "Aavedan shuru nahi hua. Pehle ek offer chuniye.", {}
+        st = a["step"]
+        if found:
+            kinds = {f.kind for f in found}
+            await self.send({"t": "panel.guard", "number": "fail", "action": "masked_and_discarded",
+                             "violations": [{"rule": "NO_SPOKEN_IDS", "kinds": sorted(kinds)}], "policy": {}})
+            return await self.guide("Ruk jaiye: Aadhaar, PAN ya OTP bolna nahi hai, aas-paas koi sun sakta hai. Maine use "
+                                    "chhupa diya, kahin save nahi hua. ")
+        if intent in ("DISAGREE_OR_CHANGE", "DISMISS") and st != "BUSINESS":
+            return await self.h_dismiss(intent)
+        t = text.lower()
+        for keys, ans in _APP_FAQ:
+            if any(k in t for k in keys):
+                return await self.guide(ans + " ")
+        if st == "KYC" and not a.get("otp_public"):
+            if "digi" in t or "locker" in t:
+                return await self.guide("Theek hai, DigiLocker khol raha hoon. ", open_="digilocker")
+            if "photo" in t or "card" in t or "camera" in t:
+                kind = "PAN" if "pan" in t or "AADHAAR" in a.get("docs", {}) else "AADHAAR"
+                return await self.guide("Camera khol raha hoon. ", open_=f"doc-{kind}")
+        if st == "BUSINESS":
+            fields, ms = await clients.chat_json(A.BUSINESS_SYSTEM, text, A.BUSINESS_SCHEMA, "business")
+            src = "openai"
+            if not fields:
+                fields, src = A.business_rules(text), "rules"
+            if any(fields.values()):
+                await self.send({"t": "panel.decision", "source": src, "kind": "extract_fields", "choice": "BUSINESS",
+                                 "probs": {}, "score": None, "ms": ms, "extra": {"fields": fields, "input": "masked"}})
+                d = A.business_set(a, fields, "voice")
+                await self.enter_step()
+                said = ", ".join(x for x in (d.get("shop_type"), d.get("years") and f"{d['years']} saal se",
+                                             d.get("monthly_sales_rs") and f"bikri {inr(d['monthly_sales_rs'] * 100)}") if x)
+                return await self.guide(f"Likh liya: {said}. ")
+        if st == "PHOTO" and ("photo" in t or "selfie" in t or "camera" in t):
+            kind = "SELFIE" if "selfie" in t or "SHOP" in a.get("docs", {}) else "SHOP"
+            return await self.guide("Camera khol raha hoon. ", open_=f"doc-{kind}")
+        if intent == "AGREE" or re.match(r"^(haan|haa|ha|ok|theek|thik|aage|chalo|ji)\b", t):
+            return await self.guide("Iske liye screen par button dabana hoga, taaki faisla aapke haath mein rahe. ")
+        return await self.guide()
 
     async def _compose(self, intent: str, facts: dict, text: str, tpl: str) -> tuple[str, dict]:
         if text.startswith("[tap:"):
@@ -492,6 +774,37 @@ class Session:
         await self.record_ai("openai" if meta["source"] == "openai" else "rules", "reply", "chat", {"i": intent, "f": facts},
                              {"reply": reply, **meta}, meta.get("ms", 0), meta["source"] != "openai")
         return reply, meta
+
+
+_APP_FAQ = [
+    (("digilocker kya", "digi locker kya", "digilocker matlab"),
+     "DigiLocker sarkar ka app hai jisme aapke Aadhaar aur PAN pehle se rakhe hain. Aap haan karenge to wahi lender ko "
+     "jaayenge; Aadhaar ka poora number humare paas aata hi nahi."),
+    (("aggregator", "aa kya", "bank statement"),
+     "Account Aggregator RBI ka system hai. Aapki sahmati se bank ki entry seedhe lender ko jaati hai, sirf ek baar, sirf "
+     "is loan ke liye. Passbook ki photo nahi leni padegi."),
+    (("otp kya", "otp kyun", "otp nahi aaya", "otp nahi aya"),
+     "OTP aapke Paytm wale mobile par aata hai aur apne aap bhar jaata hai. Na aaye to 'Phir bhejein' dabaiye. Use "
+     "kisi ko bataiye mat."),
+    (("surakshit", "safe", "data", "chori", "galat istemal"),
+     "Aapke kaagaz sirf is lender ko jaate hain. Aadhaar ke sirf aakhri chaar ank dikhte hain, photo padhne ke baad mita "
+     "di jaati hai, aur har sahmati ka record rehta hai."),
+    (("kitna time", "kitna samay", "kab tak", "kab milega", "kitne din"),
+     "Aavedan paanch minute ka hai. Manzoori ke baad paise lender ke hisaab se ek se das din mein aate hain."),
+    (("udyam",), "Udyam dukaan ka sarkari panjikaran hai. Aapke PAN se main khud dhoondh leta hoon; na mila to bana "
+                 "dene mein madad karunga."),
+    (("selfie kyun", "photo kyun"), "Bank dekhna chahta hai ki aavedan aap hi kar rahe hain aur dukaan sach mein hai."),
+]
+
+
+def _purpose(text: str) -> Optional[str]:
+    t = text.lower()
+    for kw, label in (("diwali", "Tyohaar ka maal"), ("tyohaar", "Tyohaar ka maal"), ("maal", "Dukaan ka maal"),
+                      ("stock", "Dukaan ka maal"), ("fridge", "Dukaan ka saaman"), ("machine", "Dukaan ka saaman"),
+                      ("kiraya", "Kiraya"), ("supplier", "Supplier ka bhugtan")):
+        if kw in t:
+            return label
+    return None
 
 
 async def _async(v: Any) -> Any:

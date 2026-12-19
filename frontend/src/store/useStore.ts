@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Lang } from "../lib/i18n";
 import type {
   AlertCard,
+  Application,
   ConfirmPayload,
   ConsentEvent,
   Dashboard,
@@ -42,7 +43,8 @@ export type FeedItem =
       policy: Record<string, number>;
       action: string | null;
     }
-  | { id: number; ts: number; kind: "latency"; stages: Record<string, number> };
+  | { id: number; ts: number; kind: "latency"; stages: Record<string, number> }
+  | { id: number; ts: number; kind: "pii"; items: { kind: string; masked: string }[]; where: string };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 export type NewFeedItem = DistributiveOmit<FeedItem, "id" | "ts">;
@@ -51,6 +53,11 @@ export type Toast = { id: number; kind: "error" | "info" | "success"; text: stri
 
 /** "risk" is the local risk-guard state for STRUCTURAL gaps (no offers). */
 export type CentreScreen = ScreenId | "RISK";
+
+/** "phone": the pitch flow, all voice through the phone. "soundbox": the same app plus the Soundbox device. */
+export type Device = "phone" | "soundbox";
+/** Bottom sheets inside the application screen. */
+export type AppSheet = null | "digilocker" | "otp" | `doc-${"AADHAAR" | "PAN" | "SHOP" | "SELFIE"}`;
 
 export type Caption = { role: "user" | "agent" | "system"; text: string; digits?: string[] };
 
@@ -75,6 +82,10 @@ type State = {
   kfsActive: { field: string; idx: number } | null;
   confirm: ConfirmPayload | null;
   loan: Loan | null;
+  application: Application | null;
+  appSheet: AppSheet;
+  guide: { target: string; tick: number } | null;
+  device: Device;
 
   caption: Caption | null;
   speaking: boolean;
@@ -114,6 +125,9 @@ const flowReset: Partial<State> = {
   confirm: null,
   loan: null,
   caption: null,
+  application: null,
+  appSheet: null,
+  guide: null,
 };
 
 export const useStore = create<State & Actions>((set) => ({
@@ -135,6 +149,16 @@ export const useStore = create<State & Actions>((set) => ({
   kfsActive: null,
   confirm: null,
   loan: null,
+  application: null,
+  appSheet: null,
+  guide: null,
+  device: ((): Device => {
+    try {
+      return localStorage.getItem("saathi.device") === "soundbox" ? "soundbox" : "phone";
+    } catch {
+      return "phone";
+    }
+  })(),
   caption: null,
   speaking: false,
   feed: [],

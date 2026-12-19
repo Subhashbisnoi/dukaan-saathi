@@ -58,7 +58,16 @@ export type Gap = {
   risk_flag: string | null;
 };
 
-export type Lender = { id: string; name: string; cooling_off_days: number; grievance: string };
+export type Lender = {
+  id: string;
+  name: string;
+  cooling_off_days: number;
+  grievance: string;
+  kind?: string;
+  tat_days?: number;
+  /** Documents this lender needs: KYC, BUSINESS, INCOME, PHOTO. Saathi fills them. */
+  docs?: string[];
+};
 export type Offer = {
   id: string;
   lender: Lender;
@@ -125,7 +134,40 @@ export type AlertCard = {
 
 export type ConfirmPayload = { offer: Offer; otp_ref?: string | null; demo_otp?: string | null };
 
-export type ScreenId = "S2" | "S3" | "S4" | "S5" | "S6" | "S7";
+export type ScreenId = "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8";
+
+// ---- loan application (S8) ----
+export type AppStepKey = "KYC" | "BUSINESS" | "INCOME" | "PHOTO" | "REVIEW";
+export type DocKind = "AADHAAR" | "PAN" | "SHOP" | "SELFIE";
+export type AppField = { group: string; label: string; value: string | null; source: string | null };
+export type AppDoc = {
+  kind: DocKind;
+  label: string;
+  bytes: number;
+  sha256: string;
+  image_stored: boolean;
+  quality?: string;
+  pii?: { kind: string; masked: string }[];
+  checks?: Record<string, number | boolean>;
+};
+export type Application = {
+  id: string;
+  offer_id: string;
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REFERRED" | "REJECTED";
+  step: AppStepKey;
+  steps: { key: AppStepKey; label: string; status: "todo" | "active" | "done"; note?: string }[];
+  lender: { id: string; name: string; kind?: string; tat_days?: number; docs?: string[] };
+  amount_paise: number;
+  purpose: string | null;
+  form: AppField[];
+  touch: { fields: number; filled: number; by_saathi: number; taps: number; typed: number; spoken: number };
+  pii: { kind: string; masked: string; where?: string }[];
+  otp: { purpose: "DIGILOCKER" | "AA"; to: string; auto_read: boolean; demo_otp: string } | null;
+  decision: { status: string; sanction_ref: string; amount_paise: number; lender: string; reason: string; simulated: boolean } | null;
+  docs: Partial<Record<DocKind, AppDoc>>;
+  business: { shop_type?: string; years?: number | null; monthly_sales_rs?: number; udyam?: string; year_choices?: number[] };
+  aa_consent: { purpose: string; fi_types: string[]; range_months: number; expires_days: number; fetch: string; aa: string } | null;
+};
 
 // ---- WebSocket messages ----
 export type ServerMsg =
@@ -153,6 +195,8 @@ export type ServerMsg =
       action?: string | null;
     }
   | { t: "panel.latency"; stages: Record<string, number> }
+  | { t: "panel.pii"; items: { kind: string; masked: string }[]; where?: string }
+  | { t: "ui.guide"; target: string; open?: string }
   | { t: "ledger.event"; seq: number; type: string; hash: string; ts: string }
   | { t: "degraded"; services: string[] }
   | { t: "error"; code: string; message: string };
@@ -163,6 +207,8 @@ export type UiAction =
   | { action: "kfs_ack"; offer_id: string }
   | { action: "confirm"; offer_id: string }
   | { action: "dismiss" }
-  | { action: "why_gap" };
+  | { action: "why_gap" }
+  | { action: "app_digilocker" | "app_aa" | "app_biz_ok" | "app_submit" | "app_stuck" | "app_help" }
+  | { action: "app_otp" | "app_business"; value: string };
 
 export type EvalReport = Record<string, unknown>;

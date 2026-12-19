@@ -1,7 +1,7 @@
 import { selectOffer } from "../store/controller";
 import { useStore } from "../store/useStore";
 import { inr, pctBps, timeOf } from "../lib/format";
-import { useT } from "../lib/i18n";
+import { useT, type TKey } from "../lib/i18n";
 import { RiskGuard } from "./RiskGuard";
 
 /** S3: neutral multi-lender comparison. Nothing pre-selected. */
@@ -68,6 +68,17 @@ export function S3Offers() {
             <div className="kv"><div className="k">{t("c.fees")}</div><div className="v">{inr(o.fee_paise)}</div></div>
             <div className="kv"><div className="k">{t("c.cost")}</div><div className="v">{inr(o.total_cost_paise)}</div></div>
           </div>
+          {o.lender?.docs && o.lender.docs.length > 0 && (
+            <div className="offer-docs">
+              <span className="cap">{t("s3.docs")}:</span>
+              {o.lender.docs.map((d) => (
+                <span key={d} className="doc-chip">{t(`doc.${d}` as TKey)}</span>
+              ))}
+              {o.lender.tat_days != null && (
+                <span className="cap tat">· {o.lender.tat_days <= 1 ? t("s3.tat1") : t("s3.tat", { n: o.lender.tat_days })}</span>
+              )}
+            </div>
+          )}
           <div className="row" style={{ marginTop: 10, justifyContent: "space-between" }}>
             <span className="cap">{t("c.repay")} <b style={{ color: "var(--text)" }}>{inr(o.total_repay_paise)}</b></span>
             <span className="btn btn-secondary btn-sm">{t("s3.pick")}</span>
