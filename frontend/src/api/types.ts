@@ -26,7 +26,8 @@ export type Forecast = {
   as_of: string;
   history: { day: string; inflow_paise: number }[];
   points: ForecastPoint[];
-  outflows: { day: string; kind: string; amount_paise: number }[];
+  /** source: how Saathi knows about the payment (voice, upi_autopay, paytm_payouts, paytm_bills, aa_bank). */
+  outflows: { day: string; kind: string; amount_paise: number; source?: string }[];
   drivers: Driver[];
   mape: number | null;
   baseline_mape: number | null;

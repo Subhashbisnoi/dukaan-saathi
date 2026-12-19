@@ -1,9 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { Workflow } from "./components/Workflow";
 import { BehindAI } from "./components/BehindAI";
 import { AdminBar, Header, Toasts } from "./components/Chrome";
 import { LedgerPanel } from "./components/LedgerPanel";
 import { PhoneApp } from "./components/PhoneApp";
 import { Soundbox } from "./components/Soundbox";
+import { DemoDirector } from "./components/DemoDirector";
 import { Login } from "./screens/Login";
 import { S10Evals } from "./screens/S10Evals";
 import { loadMerchants } from "./store/controller";
@@ -16,6 +18,7 @@ export default function App() {
   const set = useStore((s) => s.set);
   const merchantId = useStore((s) => s.merchantId);
   const lang = useStore((s) => s.lang);
+  const [judgeTab, setJudgeTab] = useState<"workflow" | "ai" | "ledger">("workflow");
 
   useEffect(() => saveLang(lang), [lang]);
 
@@ -44,12 +47,23 @@ export default function App() {
           </section>
           {panelOpen && (
             <section className="col-right">
-              <BehindAI />
-              <LedgerPanel />
+              <div className="judge-tabs" role="tablist" aria-label="Judge view">
+                {([
+                  ["workflow", "Workflow"],
+                  ["ai", "Behind the AI"],
+                  ["ledger", "Consent ledger"],
+                ] as const).map(([id, label]) => (
+                  <button key={id} role="tab" aria-selected={judgeTab === id} className={judgeTab === id ? "on" : ""} onClick={() => setJudgeTab(id)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {judgeTab === "workflow" ? <Workflow /> : judgeTab === "ai" ? <BehindAI /> : <LedgerPanel />}
             </section>
           )}
         </main>
       )}
+      <DemoDirector />
       <Toasts />
     </div>
   );

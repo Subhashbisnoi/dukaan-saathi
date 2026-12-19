@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { acceptOffer, confirmTap, kfsAck, newIdempotencyKey, sendText } from "../store/controller";
 import { useStore } from "../store/useStore";
+import { useDemo } from "../store/demo";
 import { inr, pctBps, rupeeWords } from "../lib/format";
 import { useT, type TKey } from "../lib/i18n";
 
@@ -9,6 +10,7 @@ const STEPS = ["KFS_ACK", "CONSENT_GIVEN", "CONFIRM_TAP", "OTP"];
 /** S5: confirm (digits + words) then mock OTP, then accept. */
 export function S5Confirm() {
   const confirm = useStore((s) => s.confirm);
+  const otpFill = useDemo((s) => s.otpFill);
   const { t, lang } = useT();
   const [stage, setStage] = useState<"confirm" | "otp">("confirm");
   const [busy, setBusy] = useState(false);
@@ -32,6 +34,22 @@ export function S5Confirm() {
   useEffect(() => {
     if (stage === "otp") boxes.current[0]?.focus();
   }, [stage]);
+
+  // Demo run: the OTP was requested outside this screen's button, so show the OTP step.
+  useEffect(() => {
+    if (confirm?.otp_ref) setStage("otp");
+  }, [confirm?.otp_ref]);
+
+  // Demo run: type the OTP into the boxes one digit at a time.
+  useEffect(() => {
+    if (!otpFill) return;
+    setStage("otp");
+    const ds = otpFill.slice(0, 6).split("");
+    const timers = ds.map((_, i) =>
+      window.setTimeout(() => setDigits(ds.slice(0, i + 1).concat(Array(6 - i - 1).fill(""))), 160 * (i + 1)),
+    );
+    return () => timers.forEach((x) => window.clearTimeout(x));
+  }, [otpFill]);
 
   if (!offer) return <div className="skeleton" style={{ height: 300 }} />;
 
@@ -104,7 +122,7 @@ export function S5Confirm() {
       </div>
 
       {stage === "confirm" ? (
-        <button className="btn btn-primary btn-block move-up" onClick={onConfirm} disabled={busy}>
+        <button className="btn btn-primary btn-block move-up" data-demo="confirm" onClick={onConfirm} disabled={busy}>
           {busy ? t("s5.sendingOtp") : t("s5.confirm")}
         </button>
       ) : (
@@ -164,7 +182,7 @@ export function S5Confirm() {
               </ul>
             </div>
           )}
-          <button className="btn btn-primary btn-block" onClick={onAccept} disabled={busy || otp.length !== 6}>
+          <button className="btn btn-primary btn-block" data-demo="accept" onClick={onAccept} disabled={busy || otp.length !== 6}>
             {busy ? t("s5.busy") : t("s5.accept")}
           </button>
           <button className="btn btn-ghost btn-sm" onClick={() => void onConfirm()} disabled={busy}>

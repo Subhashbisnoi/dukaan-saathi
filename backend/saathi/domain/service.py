@@ -112,8 +112,10 @@ async def analyse(m: dict, refresh: bool = False, jev_crosscheck=None) -> Analys
     today = await as_of()
     fest = await festivals()
     fc = forecast(await history(m["id"], today), fest, today)
-    outs = [{"day": r["day"], "amount_rs": r["amount_paise"] // 100, "kind": r["kind"]} for r in await db.fetch_all(
-        "SELECT day, kind, amount_paise FROM outflow_plans WHERE merchant_id=:m AND day>:d ORDER BY day",
+    outs = [{"day": r["day"], "amount_rs": r["amount_paise"] // 100, "kind": r["kind"], "source": r["source"]}
+            for r in await db.fetch_all(
+        "SELECT day, kind, amount_paise, source FROM outflow_plans WHERE merchant_id=:m AND day>:d "
+        "ORDER BY day, amount_paise DESC",
         m=m["id"], d=today)]
     g = G.detect(fc, outs, fest)
     jc, jp = (None, None)
@@ -139,7 +141,8 @@ def forecast_out(a: Analysis) -> dict:
         "points": [{"day": d.date().isoformat(), "yhat_paise": int(round(fc.yhat[d] * 100)),
                     "lo_paise": int(round(fc.lo[d] * 100)), "hi_paise": int(round(fc.hi[d] * 100))}
                    for d in fc.yhat.index],
-        "outflows": [{"day": o["day"].isoformat(), "kind": o["kind"], "amount_paise": o["amount_rs"] * 100}
+        "outflows": [{"day": o["day"].isoformat(), "kind": o["kind"], "amount_paise": o["amount_rs"] * 100,
+                      "source": o.get("source") or "voice"}
                      for o in a.outflows],
         "drivers": [{"key": d["key"], "label_en": d["label_en"], "label_hi": d["label_hi"],
                      "impact_paise": d["impact_rs"] * 100} for d in fc.drivers],

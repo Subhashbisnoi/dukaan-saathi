@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect } from "react";
 import { logout, resetDemo, runNightly } from "../store/controller";
 import { useStore } from "../store/useStore";
+import { startDemo, useDemo } from "../store/demo";
 import { LANGS, setLang, useT } from "../lib/i18n";
 
 /** Hinglish / हिन्दी / English. */
@@ -76,18 +77,22 @@ export function AdminBar() {
   const sessionId = useStore((s) => s.sessionId);
   const panelOpen = useStore((s) => s.panelOpen);
   const set = useStore((s) => s.set);
+  const demo = useDemo((s) => s.status);
   if (!open) return null;
   return (
     <div className="admin-bar">
       <b>Demo operator</b>
+      <button className="btn btn-primary btn-sm" onClick={() => void startDemo()} disabled={demo === "running"} title="Runs one full journey end to end on the live backend: alert, questions, offers, KFS, consent, OTP, booked">
+        🎬 Demo run
+      </button>
       <button className="btn btn-secondary btn-sm" onClick={() => void runNightly()}>▶ Run nightly</button>
       <button className="btn btn-secondary btn-sm" onClick={() => void resetDemo()}>↺ Reset demo</button>
       <button
         className="btn btn-secondary btn-sm"
         onClick={() => set({ panelOpen: !panelOpen })}
-        title="For judges: shows Behind the AI and the consent ledger. Merchants don't see this."
+        title="For judges: live workflow orchestration, Behind the AI and the consent ledger. Merchants don't see this."
       >
-        {panelOpen ? "◉ Judge view on" : "○ Judge view off"} · Behind the AI + ledger
+        {panelOpen ? "◉ Judge view on" : "○ Judge view off"} · Workflow, AI, ledger
       </button>
       <span className="spacer" />
       <span className="mono" style={{ opacity: 0.7 }}>session {sessionId ? sessionId.slice(0, 8) : "—"}</span>

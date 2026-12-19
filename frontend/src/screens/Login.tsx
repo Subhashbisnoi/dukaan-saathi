@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { defaultMerchantId, loadMerchants, login } from "../store/controller";
+import { startDemo } from "../store/demo";
 import { useStore } from "../store/useStore";
 import { useT } from "../lib/i18n";
 import { LangSwitch } from "../components/Chrome";
@@ -85,6 +86,9 @@ export function Login() {
 
         <button className="btn btn-primary btn-block" disabled={!picked} onClick={() => picked && login(picked)}>
           {t("login.continue")}
+        </button>
+        <button className="btn btn-secondary btn-block login-demo" onClick={() => void startDemo()}>
+          ▶ {t("login.demo")}
         </button>
         <div className="cap login-foot">{t("login.foot")}</div>
       </section>

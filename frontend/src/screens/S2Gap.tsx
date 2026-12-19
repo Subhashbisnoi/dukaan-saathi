@@ -1,4 +1,5 @@
 import { ForecastChart } from "../components/ForecastChart";
+import { Outflows } from "../components/Outflows";
 import { dismissGap, showOffers, whyGap } from "../store/controller";
 import { useStore } from "../store/useStore";
 import { daysBetween, inr, shortDate } from "../lib/format";
@@ -53,6 +54,10 @@ export function S2Gap() {
           <ForecastChart forecast={forecast} historyDays={14} forecastDays={horizon} height={170} compact />
         </div>
 
+        <div className="move-up" style={{ animationDelay: "90ms" }}>
+          <Outflows forecast={forecast} asOf={asOf} days={horizon} />
+        </div>
+
         {drivers.length > 0 && (
           <div className="card move-up" style={{ animationDelay: "120ms" }}>
             <div className="cap" style={{ marginBottom: 6 }}>{t("s2.drivers")}</div>
@@ -89,6 +94,10 @@ export function S2Gap() {
 
       <div className="card move-up" style={{ padding: 8, animationDelay: "60ms" }}>
         <ForecastChart forecast={forecast} gap={gap} historyDays={14} forecastDays={14} height={170} compact />
+      </div>
+
+      <div className="move-up" style={{ animationDelay: "90ms" }}>
+        <Outflows forecast={forecast} asOf={asOf} days={14} />
       </div>
 
       {drivers.length > 0 && (

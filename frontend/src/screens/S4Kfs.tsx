@@ -73,7 +73,7 @@ export function S4Kfs() {
       <div className="cap" style={{ textAlign: "center" }}>
         {t("s4.ask")}
       </div>
-      <button className="btn btn-primary btn-block" onClick={kfsAck} disabled={!kfs.valid}>
+      <button className="btn btn-primary btn-block" data-demo="kfs-ack" onClick={kfsAck} disabled={!kfs.valid}>
         {t("s4.ack")}
       </button>
       <button className="btn btn-ghost" onClick={() => set({ screen: "S3" })}>

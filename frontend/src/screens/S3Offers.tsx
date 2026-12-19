@@ -36,6 +36,7 @@ export function S3Offers() {
           style={{ animationDelay: `${80 + i * 70}ms` }}
           role="button"
           tabIndex={0}
+          data-demo={`offer-${o.id}`}
           onClick={() => selectOffer(o)}
           onKeyDown={(e) => {
             if (e.key === "Enter") selectOffer(o);

@@ -5,6 +5,7 @@ import { useStore } from "../store/useStore";
 import { stopReply, unlockAudio } from "../lib/audio";
 import { groupIndian } from "../lib/format";
 import { QUICK, quickLabel, useT } from "../lib/i18n";
+import { wf } from "../store/workflow";
 
 
 function MicIcon() {
@@ -180,12 +181,14 @@ export function Soundbox() {
     unlockAudio();
     stopReply();
     setListening(true);
+    wf.micStart();
     try {
       await recorder.start();
     } catch (e) {
       holding.current = false;
       setListening(false);
       toast("error", t("sb.micErr", { msg: (e as Error).message }));
+      wf.error("MIC", (e as Error).message);
     }
   };
   const endTalk = () => {
@@ -193,6 +196,7 @@ export function Soundbox() {
     holding.current = false;
     setListening(false);
     recorder.stop();
+    wf.micStop();
   };
 
   const submit = (t: string) => {

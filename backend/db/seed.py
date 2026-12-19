@@ -91,13 +91,23 @@ MERCHANTS = [
      "STANDARD TICKET: ~₹2 L gap", 22000, 0.8, 320, 19, 0.0),
 ]
 
-# Planned outflows (as told to the Soundbox), relative to DEMO_AS_OF.
+# Planned outflows, relative to DEMO_AS_OF: (day offset, kind, rupees, source).
+# source says how Saathi knows about the payment:
+#   voice          the merchant told the Soundbox ("you told me")
+#   upi_autopay    a UPI AutoPay mandate created in the Paytm app
+#   paytm_payouts  a recurring supplier payout from Paytm for Business (pattern-detected)
+#   paytm_bills    a recurring bill paid through Paytm (electricity, rent, ...)
+#   aa_bank        a standing instruction / NACH debit seen in the bank statement via Account Aggregator (with consent)
+# Ramesh's ₹62,000 is split by source on the same day, so his 14-day gap is unchanged.
 OUTFLOWS = {
-    "ramesh-kirana": [(4, "festival_stock", 62000)],
-    "sunita-medical": [(3, "rent", 35000), (7, "supplier", 80000)],
-    "raju-chai": [(3, "rent", 6000), (6, "supplier", 4500), (13, "supplier", 4500)],
-    "vinod-garments": [(3, "rent", 45000), (5, "supplier", 120000)],
-    "asha-stores": [(3, "rent", 60000), (3, "salary", 28000), (4, "supplier", 445000)],
+    "ramesh-kirana": [(4, "festival_stock", 48000, "voice"), (4, "supplier", 11000, "paytm_payouts"),
+                      (4, "other", 3000, "upi_autopay")],
+    "sunita-medical": [(3, "rent", 35000, "aa_bank"), (7, "supplier", 80000, "paytm_payouts")],
+    "raju-chai": [(3, "rent", 6000, "voice"), (6, "supplier", 4500, "paytm_payouts"),
+                  (13, "supplier", 4500, "paytm_payouts")],
+    "vinod-garments": [(3, "rent", 45000, "paytm_bills"), (5, "supplier", 120000, "voice")],
+    "asha-stores": [(3, "rent", 60000, "upi_autopay"), (3, "salary", 28000, "voice"),
+                    (4, "supplier", 445000, "aa_bank")],
 }
 
 LENDERS = [
@@ -196,8 +206,8 @@ def main() -> None:
     sql.append("INSERT INTO outflow_plans (id, merchant_id, day, kind, amount_paise, source) VALUES")
     sql.append(",\n".join(
         f"  ({q(str(oid('outflow', f'{s}:{i}')))}, {q(str(mid(s)))}, "
-        f"{q((DEMO_AS_OF + timedelta(days=off)).isoformat())}, {q(k)}, {rs(amt)}, 'voice')"
-        for s, items in OUTFLOWS.items() for i, (off, k, amt) in enumerate(items)) + ";")
+        f"{q((DEMO_AS_OF + timedelta(days=off)).isoformat())}, {q(k)}, {rs(amt)}, {q(src)})"
+        for s, items in OUTFLOWS.items() for i, (off, k, amt, src) in enumerate(items)) + ";")
 
     # Sunita's existing loan: ₹2 L from Lender A, ₹500/day for 540 days, booked 31 May 2026.
     sun = mid("sunita-medical")

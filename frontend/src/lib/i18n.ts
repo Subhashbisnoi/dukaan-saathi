@@ -61,6 +61,7 @@ const DICT = {
   "login.retry": e("Phir se koshish karein", "फिर से कोशिश करें", "Retry"),
   "login.retrying": e("Load ho raha hai…", "लोड हो रहा है…", "Loading…"),
   "login.continue": e("Aage badhein", "आगे बढ़ें", "Continue"),
+  "login.demo": e("Poora demo chalaiye (auto)", "पूरा डेमो चलाइए (ऑटो)", "Watch the full demo run"),
   "login.foot": e(
     "Demo ke liye nakli login. Koi asli account ya data use nahi hota.",
     "डेमो के लिए नकली लॉग इन। कोई असली खाता या डेटा इस्तेमाल नहीं होता।",
@@ -192,6 +193,23 @@ const DICT = {
   "s2.home": e("Home par wapas", "होम पर वापस", "Back to home"),
   "s7.okTitle": e("Paise ki koi kami nahi dikh rahi", "पैसों की कोई कमी नहीं दिख रही", "No cash gap ahead"),
   "s7.okSub": e("Saathi har raat aapki bikri dekhta hai", "साथी हर रात आपकी बिक्री देखता है", "Saathi checks your sales every night"),
+  "out.title": e("Aane wale kharch · agle {d} din", "आने वाले ख़र्च · अगले {d} दिन", "Upcoming payments · next {d} days"),
+  "out.total": e("Kul", "कुल", "Total"),
+  "out.note": e(
+    "Saathi sirf wahi kharch ginta hai jiska use pata hai. Kuch chhoot gaya ho to Soundbox par bata dijiye.",
+    "साथी सिर्फ़ वही ख़र्च गिनता है जिसका उसे पता है। कुछ छूट गया हो तो साउंडबॉक्स पर बता दीजिए।",
+    "Saathi only counts payments it knows about. If something is missing, tell the Soundbox.",
+  ),
+  "kind.rent": e("Dukaan ka kiraya", "दुकान का किराया", "Shop rent"),
+  "kind.supplier": e("Supplier bhugtan", "सप्लायर भुगतान", "Supplier payment"),
+  "kind.festival_stock": e("Tyohaar ka maal", "त्योहार का माल", "Festival stock"),
+  "kind.salary": e("Staff ki tankhwah", "स्टाफ़ की तनख़्वाह", "Staff salary"),
+  "kind.other": e("Kisht / beema", "किस्त / बीमा", "EMI / insurance"),
+  "src.voice": e("Aapne bataya", "आपने बताया", "You told Saathi"),
+  "src.upi_autopay": e("UPI AutoPay mandate", "UPI ऑटोपे मैंडेट", "UPI AutoPay mandate"),
+  "src.paytm_payouts": e("Paytm payouts ka pattern", "Paytm पेआउट्स का पैटर्न", "Regular Paytm payouts"),
+  "src.paytm_bills": e("Paytm par bhara bill", "Paytm पर भरा बिल", "Bill paid on Paytm"),
+  "src.aa_bank": e("Bank statement (AA, aapki sahmati se)", "बैंक स्टेटमेंट (AA, आपकी सहमति से)", "Bank statement (AA, with consent)"),
   "s2.drivers": e("Mukhya kaaran", "मुख्य कारण", "Top drivers"),
   "s2.why": e("Kyun?", "क्यों?", "Why?"),
   "s2.offers": e("Offers dekhein", "ऑफ़र देखें", "See offers"),
@@ -284,7 +302,9 @@ const DICT = {
 export type TKey = keyof typeof DICT;
 
 export function translate(lang: Lang, key: TKey, vars?: Record<string, string | number>): string {
-  let s = DICT[key][lang];
+  const entry = DICT[key] as Record<Lang, string> | undefined;
+  if (!entry) return key; // unknown keys (e.g. a new backend enum) show as-is instead of crashing
+  let s = entry[lang];
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
   return s;
 }

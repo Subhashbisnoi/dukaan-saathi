@@ -278,7 +278,13 @@ class Session:
                  "biggest_planned_payment": ({"what": {"festival_stock": "tyohaar ka maal", "supplier": "supplier ka "
                                               "bhugtan", "rent": "kiraya", "salary": "tankhwah"}.get(biggest["kind"],
                                               biggest["kind"]), "amount": inr(biggest["amount_rs"] * 100),
-                                              "date": day_text(biggest["day"])} if biggest else None),
+                                              "date": day_text(biggest["day"]),
+                                              "known_from": {"voice": "the merchant told Saathi", "upi_autopay":
+                                              "a UPI AutoPay mandate", "paytm_payouts": "regular supplier payouts on "
+                                              "Paytm", "paytm_bills": "a recurring bill paid on Paytm", "aa_bank":
+                                              "the bank statement (Account Aggregator, with consent)"}.get(
+                                                  biggest.get("source", "voice"), "the merchant")}
+                                             if biggest else None),
                  "inflow_is_boosted_by": [d["label_hi"] for d in a.forecast.drivers if d["impact_rs"] > 0],
                  "business_trend": "stable, sales recover after the festival" if g.final_class == "SEASONAL"
                  else "declining"}

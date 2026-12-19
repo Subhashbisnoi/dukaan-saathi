@@ -17,6 +17,7 @@ import { playChime, playReply, stopReply } from "../lib/audio";
 import { PttRecorder } from "../lib/recorder";
 import { useStore, type CentreScreen } from "./useStore";
 import { translate, type TKey } from "../lib/i18n";
+import { wf } from "./workflow";
 
 /** Toast text in the merchant's chosen language. Network failures get a translated message. */
 function tr(key: TKey, e?: unknown) {
@@ -53,6 +54,7 @@ function handle(m: ServerMsg) {
     }
     case "alert.new": {
       playChime();
+      wf.alert();
       const card = m.card ?? null;
       st.set({ alert: card, alertTick: st.alertTick + 1 });
       st.set({ caption: { role: "agent", text: "Naya sandesh aaya hai, screen dekhiye." } });
@@ -66,15 +68,18 @@ function handle(m: ServerMsg) {
     case "turn.transcript":
       st.set({ caption: { role: "user", text: m.text ?? "" } });
       st.pushFeed({ kind: "transcript", text: m.text ?? "" });
+      wf.transcript(m.text ?? "");
       break;
     case "turn.reply": {
       const digits = Array.isArray(m.digits) ? m.digits : [];
       st.set({ caption: { role: "agent", text: m.text ?? "", digits } });
       st.pushFeed({ kind: "reply", text: m.text ?? "", digits });
+      wf.reply(m.text ?? "", !!m.audio_url);
       if (m.audio_url) playReply(m.audio_url, (p) => S().set({ speaking: p }));
       break;
     }
     case "ui.show":
+      wf.screen(m.screen);
       applyScreen(m.screen, m.payload);
       break;
     case "kfs.segment":
@@ -90,9 +95,11 @@ function handle(m: ServerMsg) {
         score: typeof m.score === "number" ? m.score : null,
         ms: typeof m.ms === "number" ? m.ms : null,
       });
+      wf.decision(m.kind ?? "?", m.source ?? "?", m.choice ?? "", typeof m.score === "number" ? m.score : null, typeof m.ms === "number" ? m.ms : null);
       break;
     case "panel.tool":
       st.pushFeed({ kind: "tool", name: m.name ?? "tool", data: m.data ?? null, ms: typeof m.ms === "number" ? m.ms : null });
+      wf.tool(m.name ?? "tool", typeof m.ms === "number" ? m.ms : null);
       break;
     case "panel.guard":
       st.pushFeed({
@@ -102,21 +109,25 @@ function handle(m: ServerMsg) {
         policy: isObj(m.policy) ? (m.policy as Record<string, number>) : {},
         action: m.action ?? null,
       });
+      wf.guard(m.number === "pass", m.action ?? null, Array.isArray(m.violations) ? m.violations.length : 0);
       break;
     case "panel.latency": {
       const stages = isObj(m.stages) ? (m.stages as Record<string, number>) : {};
       st.set({ latency: stages });
       st.pushFeed({ kind: "latency", stages });
+      wf.latency(stages);
       break;
     }
     case "ledger.event":
       st.appendLedger({ seq: m.seq, type: m.type, hash: m.hash ?? "", ts: m.ts ?? "" });
+      wf.ledger(m.type, m.seq);
       scheduleLedgerRefresh();
       break;
     case "degraded":
       st.set({ degraded: Array.isArray(m.services) ? m.services : [] });
       break;
     case "error":
+      wf.error(m.code ?? "", m.message ?? "");
       if (m.code === "NOT_SUITABLE") {
         st.set({ screen: "RISK" });
       }
@@ -260,7 +271,9 @@ export async function refreshDashboard(id: string, setScreen: boolean) {
 
 // ---------- user actions ----------
 function ui(a: UiAction): boolean {
-  return socket.sendJson({ t: "ui", ...a });
+  const ok = socket.sendJson({ t: "ui", ...a });
+  if (ok) wf.tap(a.action);
+  return ok;
 }
 
 export function sendText(text: string) {
@@ -268,7 +281,9 @@ export function sendText(text: string) {
   if (!t) return;
   if (!socket.sendJson({ t: "text", text: t })) {
     S().toast("error", tr("err.ws"));
+    return;
   }
+  wf.text(t);
 }
 
 /** Where the Saathi tab and tile go: the risk guard for structural gaps, else the alert card. */
@@ -400,11 +415,14 @@ export async function cancelLoan(loanId: string) {
 // ---------- admin ----------
 export async function runNightly() {
   const id = S().merchantId;
+  wf.nightlyStart();
   try {
     const r = await api.nightly(id ? [id] : undefined);
+    wf.nightlyDone(r?.alerts ?? 0, r?.flags ?? 0);
     S().toast("info", `Nightly done · alerts ${r?.alerts ?? 0}, flags ${r?.flags ?? 0}`);
     if (id) void refreshDashboard(id, false);
   } catch (e) {
+    wf.nightlyFail((e as Error).message);
     S().toast("error", `Nightly failed: ${(e as Error).message}`);
   }
 }
