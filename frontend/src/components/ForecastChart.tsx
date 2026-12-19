@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import type { Forecast, Gap } from "../api/types";
 import { inr, inrShort, shortDate } from "../lib/format";
+import { useT } from "../lib/i18n";
 
 type Row = {
   day: string;
@@ -31,6 +32,7 @@ type Props = {
 };
 
 export function ForecastChart({ forecast, gap, historyDays = 30, forecastDays = 30, height = 200, compact = false }: Props) {
+  const { t } = useT();
   const data = useMemo<Row[]>(() => {
     const hist = (forecast?.history ?? []).slice(-historyDays);
     const pts = (forecast?.points ?? []).slice(0, forecastDays);
@@ -80,8 +82,8 @@ export function ForecastChart({ forecast, gap, historyDays = 30, forecastDays = 
           />
           <Tooltip
             formatter={(v: unknown, name: string) => {
-              if (Array.isArray(v)) return [`${inr(v[0] * 100)} – ${inr(v[1] * 100)}`, "Range"];
-              return [inr(Number(v) * 100), name === "actual" ? "Asli · Actual" : "Anumaan · Forecast"];
+              if (Array.isArray(v)) return [`${inr(v[0] * 100)} – ${inr(v[1] * 100)}`, t("ch.range")];
+              return [inr(Number(v) * 100), name === "actual" ? t("ch.actual") : t("ch.forecast")];
             }}
             labelFormatter={(l: string) => shortDate(l)}
             contentStyle={{ borderRadius: 10, border: "none", boxShadow: "0 5px 20px rgba(0,41,112,.15)", fontSize: 12 }}
@@ -89,15 +91,15 @@ export function ForecastChart({ forecast, gap, historyDays = 30, forecastDays = 
           <Area dataKey="band" stroke="none" fill="#00BAF2" fillOpacity={0.14} isAnimationActive={false} connectNulls />
           <Line dataKey="actual" stroke="#002970" strokeWidth={2} dot={false} isAnimationActive={false} connectNulls={false} />
           <Line dataKey="yhat" stroke="#00BAF2" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} connectNulls />
-          {asOf && data.some((r) => r.day === asOf) && <ReferenceLine x={asOf} stroke="#CACACA" strokeDasharray="2 3" label={compact ? undefined : { value: "Aaj", fontSize: 10, fill: "#707070", position: "top" }} />}
-          {gapDate && <ReferenceLine x={gapDate} stroke="#EB5757" strokeWidth={1.5} label={{ value: `Kami ${shortDate(gapDate)}`, fill: "#EB5757", fontSize: 10, position: "insideTopRight" }} />}
+          {asOf && data.some((r) => r.day === asOf) && <ReferenceLine x={asOf} stroke="#CACACA" strokeDasharray="2 3" label={compact ? undefined : { value: t("ch.today"), fontSize: 10, fill: "#707070", position: "top" }} />}
+          {gapDate && <ReferenceLine x={gapDate} stroke="#EB5757" strokeWidth={1.5} label={{ value: `${t("ch.gap")} ${shortDate(gapDate)}`, fill: "#EB5757", fontSize: 10, position: "insideTopRight" }} />}
           {gapRow && gapRow.yhat != null && <ReferenceDot x={gapDate!} y={gapRow.yhat} r={5} fill="#EB5757" stroke="#fff" strokeWidth={2} />}
         </ComposedChart>
       </ResponsiveContainer>
       <div className="legend">
-        <span><i style={{ borderColor: "#002970" }} />Asli bikri · actual</span>
-        <span><i style={{ borderColor: "#00BAF2", borderTopStyle: "dashed" }} />Anumaan · forecast</span>
-        {gapDate && <span><i style={{ borderColor: "#EB5757" }} />Kami · shortfall</span>}
+        <span><i style={{ borderColor: "#002970" }} />{t("ch.actual")}</span>
+        <span><i style={{ borderColor: "#00BAF2", borderTopStyle: "dashed" }} />{t("ch.forecast")}</span>
+        {gapDate && <span><i style={{ borderColor: "#EB5757" }} />{t("ch.gap")}</span>}
       </div>
     </div>
   );

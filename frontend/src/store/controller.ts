@@ -15,7 +15,15 @@ import type {
 } from "../api/types";
 import { playChime, playReply, stopReply } from "../lib/audio";
 import { PttRecorder } from "../lib/recorder";
-import { useStore } from "./useStore";
+import { useStore, type CentreScreen } from "./useStore";
+import { translate, type TKey } from "../lib/i18n";
+
+/** Toast text in the merchant's chosen language. Network failures get a translated message. */
+function tr(key: TKey, e?: unknown) {
+  const lang = useStore.getState().lang;
+  const msg = e instanceof ApiError && e.code === "NETWORK" ? translate(lang, "err.network") : (e as Error | undefined)?.message ?? "";
+  return translate(lang, key, { msg });
+}
 
 const S = () => useStore.getState();
 
@@ -191,21 +199,42 @@ export async function loadLedger(id: string) {
 }
 
 // ---------- merchant lifecycle ----------
+const LOGIN_KEY = "saathi.merchantId";
+
 export async function loadMerchants() {
   try {
     const list = await api.merchants();
     const merchants = Array.isArray(list) ? list : [];
     S().set({ merchants });
-    if (!S().merchantId && merchants.length) {
-      const ramesh =
-        merchants.find((m) => /ramesh/i.test(m.slug) || /ramesh/i.test(m.display_name)) ??
-        merchants.find((m) => /hero/i.test(m.demo_role ?? "")) ??
-        merchants[0];
-      selectMerchant(ramesh.id);
-    }
+    // Restore a previous mock login, if that merchant still exists.
+    const saved = localStorage.getItem(LOGIN_KEY);
+    if (!S().merchantId && saved && merchants.some((m) => m.id === saved)) selectMerchant(saved);
   } catch (e) {
-    S().toast("error", `Merchants load nahi hue: ${(e as Error).message}`);
+    S().toast("error", tr("err.merchants", e));
   }
+}
+
+/** The demo's default pick on the login screen: Ramesh, else the hero merchant, else the first. */
+export function defaultMerchantId(): string | null {
+  const ms = S().merchants;
+  const m =
+    ms.find((x) => /ramesh/i.test(x.slug) || /ramesh/i.test(x.display_name)) ??
+    ms.find((x) => /hero/i.test(x.demo_role ?? "")) ??
+    ms[0];
+  return m?.id ?? null;
+}
+
+/** Mock login for the hackathon demo: no password, just pick a merchant. */
+export function login(id: string) {
+  localStorage.setItem(LOGIN_KEY, id);
+  selectMerchant(id);
+}
+
+export function logout() {
+  stopReply();
+  socket.disconnect();
+  localStorage.removeItem(LOGIN_KEY);
+  S().setMerchant(null);
 }
 
 export function selectMerchant(id: string) {
@@ -225,7 +254,7 @@ export async function refreshDashboard(id: string, setScreen: boolean) {
     if (st.screen === "S2") st.set({ gapView: { gap: d?.gap ?? null, forecast: d?.forecast ?? null } });
     if (setScreen) st.set({ screen: "S7" });
   } catch (e) {
-    S().toast("error", `Dashboard load nahi hua: ${(e as Error).message}`);
+    S().toast("error", tr("err.dashboard", e));
   }
 }
 
@@ -238,8 +267,18 @@ export function sendText(text: string) {
   const t = text.trim();
   if (!t) return;
   if (!socket.sendJson({ t: "text", text: t })) {
-    S().toast("error", "Connection nahi hai, thodi der mein dobara koshish karein (WS offline)");
+    S().toast("error", tr("err.ws"));
   }
+}
+
+/** Where the Saathi tab and tile go: the risk guard for structural gaps, else the alert card. */
+export function saathiScreen(): CentreScreen {
+  return S().dashboard?.gap?.final_class === "STRUCTURAL" ? "RISK" : "S2";
+}
+/** Where the Loans tab and tile go: the booked loan, else the offers in progress, else home. */
+export function loanScreen(): CentreScreen {
+  const s = S();
+  return s.loan ? "S6" : s.offerSet ? "S3" : "S7";
 }
 
 export function openGapCard() {
@@ -281,7 +320,7 @@ export function showOffers() {
       applyScreen("S3", os);
     } catch (e) {
       if (e instanceof ApiError && e.code === "NOT_SUITABLE") S().set({ screen: "RISK" });
-      else S().toast("error", `Offers load nahi hue: ${(e as Error).message}`);
+      else S().toast("error", tr("err.offers", e));
     }
   };
   if (ui({ action: "show_offers" })) {
@@ -298,7 +337,7 @@ export function selectOffer(offer: Offer) {
       const k = await api.kfs(offer.id, "hi");
       applyScreen("S4", k);
     } catch (e) {
-      S().toast("error", `KFS load nahi hua: ${(e as Error).message}`);
+      S().toast("error", tr("err.kfs", e));
     }
   };
   if (ui({ action: "select_offer", offer_id: offer.id })) {
@@ -328,7 +367,7 @@ export async function confirmTap(offer: Offer): Promise<boolean> {
     S().set({ confirm: { offer, otp_ref: r?.otp_ref ?? null, demo_otp: r?.demo_otp ?? null } });
     return true;
   } catch (e) {
-    S().toast("error", `OTP nahi bheja ja saka: ${(e as Error).message}`);
+    S().toast("error", tr("err.otp", e));
     return false;
   }
 }
@@ -350,11 +389,11 @@ export async function cancelLoan(loanId: string) {
   try {
     const loan = await api.cancel(loanId, S().sessionId);
     S().set({ loan });
-    S().toast("success", "Loan cancel ho gaya · Loan cancelled (cooling-off)");
+    S().toast("success", tr("ok.cancelled"));
     const id = S().merchantId;
     if (id) void refreshDashboard(id, false);
   } catch (e) {
-    S().toast("error", `Cancel nahi hua: ${(e as Error).message}`);
+    S().toast("error", tr("err.cancel", e));
   }
 }
 

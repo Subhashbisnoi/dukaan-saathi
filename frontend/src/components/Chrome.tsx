@@ -1,15 +1,35 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect } from "react";
-import { resetDemo, runNightly } from "../store/controller";
+import { logout, resetDemo, runNightly } from "../store/controller";
 import { useStore } from "../store/useStore";
+import { LANGS, setLang, useT } from "../lib/i18n";
+
+/** Hinglish / हिन्दी / English. */
+export function LangSwitch({ compact = false }: { compact?: boolean }) {
+  const { t, lang } = useT();
+  return (
+    <div className={`lang-switch ${compact ? "compact" : ""}`} role="radiogroup" aria-label={t("lang.label")}>
+      {!compact && <span className="lang-label">{t("lang.label")}</span>}
+      {LANGS.map((l) => (
+        <button key={l.id} role="radio" aria-checked={lang === l.id} lang={l.htmlLang} className={lang === l.id ? "on" : ""} onClick={() => setLang(l.id)}>
+          {l.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function Header() {
+  const { t } = useT();
   const page = useStore((s) => s.page);
   const panelOpen = useStore((s) => s.panelOpen);
   const adminOpen = useStore((s) => s.adminOpen);
   const degraded = useStore((s) => s.degraded);
   const wsStatus = useStore((s) => s.wsStatus);
   const set = useStore((s) => s.set);
+  const merchantId = useStore((s) => s.merchantId);
+  const merchant = useStore((s) => s.merchants.find((m) => m.id === s.merchantId));
+  const loggedIn = !!merchantId;
 
   const go = (p: "demo" | "evals") => {
     set({ page: p });
@@ -26,21 +46,27 @@ export function Header() {
       {degraded.length > 0 && (
         <span className="chip chip-warn" title={degraded.join(", ")}>degraded: {degraded.join(", ")}</span>
       )}
-      {wsStatus !== "open" && page === "demo" && (
-        <span className="chip chip-grey">{wsStatus === "connecting" ? "connecting…" : "offline · retrying"}</span>
+      {wsStatus !== "open" && page === "demo" && loggedIn && (
+        <span className="chip chip-grey">{wsStatus === "connecting" ? t("hdr.connecting") : t("hdr.offline")}</span>
       )}
       <div className="tabs">
         <button className={page === "demo" ? "on" : ""} onClick={() => go("demo")}>Demo</button>
         <button className={page === "evals" ? "on" : ""} onClick={() => go("evals")}>Evals (S10)</button>
       </div>
-      {page === "demo" && (
-        <button className="btn btn-secondary btn-sm" onClick={() => set({ panelOpen: !panelOpen })}>
-          {panelOpen ? "Hide" : "Show"} Behind the AI
-        </button>
-      )}
+      {panelOpen && page === "demo" && loggedIn && <span className="chip chip-warn">Judge view</span>}
+      <LangSwitch compact />
       <button className="btn btn-ghost btn-sm" onClick={() => set({ adminOpen: !adminOpen })} title="Demo operator controls">
         ⚙ Admin
       </button>
+      {loggedIn && (
+        <div className="me">
+          <span className="avatar">{merchant?.display_name.trim().charAt(0).toUpperCase() ?? "?"}</span>
+          <span className="me-name">{merchant?.display_name ?? "Merchant"}</span>
+          <button className="btn btn-ghost btn-sm" onClick={logout} title="Log out and pick another merchant">
+            {t("hdr.logout")}
+          </button>
+        </div>
+      )}
     </header>
   );
 }
@@ -48,12 +74,21 @@ export function Header() {
 export function AdminBar() {
   const open = useStore((s) => s.adminOpen);
   const sessionId = useStore((s) => s.sessionId);
+  const panelOpen = useStore((s) => s.panelOpen);
+  const set = useStore((s) => s.set);
   if (!open) return null;
   return (
     <div className="admin-bar">
       <b>Demo operator</b>
       <button className="btn btn-secondary btn-sm" onClick={() => void runNightly()}>▶ Run nightly</button>
       <button className="btn btn-secondary btn-sm" onClick={() => void resetDemo()}>↺ Reset demo</button>
+      <button
+        className="btn btn-secondary btn-sm"
+        onClick={() => set({ panelOpen: !panelOpen })}
+        title="For judges: shows Behind the AI and the consent ledger. Merchants don't see this."
+      >
+        {panelOpen ? "◉ Judge view on" : "○ Judge view off"} · Behind the AI + ledger
+      </button>
       <span className="spacer" />
       <span className="mono" style={{ opacity: 0.7 }}>session {sessionId ? sessionId.slice(0, 8) : "—"}</span>
     </div>

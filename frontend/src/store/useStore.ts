@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Lang } from "../lib/i18n";
 import type {
   AlertCard,
   ConfirmPayload,
@@ -85,13 +86,14 @@ type State = {
 
   toasts: Toast[];
   panelOpen: boolean;
+  lang: Lang;
   adminOpen: boolean;
   page: "demo" | "evals";
 };
 
 type Actions = {
   set: (p: Partial<State>) => void;
-  setMerchant: (id: string) => void;
+  setMerchant: (id: string | null) => void;
   pushFeed: (item: NewFeedItem) => void;
   toast: (kind: Toast["kind"], text: string) => void;
   dropToast: (id: number) => void;
@@ -140,7 +142,16 @@ export const useStore = create<State & Actions>((set) => ({
   ledger: [],
   chainValid: null,
   toasts: [],
-  panelOpen: true,
+  lang: ((): Lang => {
+    try {
+      const v = localStorage.getItem("saathi.lang");
+      if (v === "hinglish" || v === "hi" || v === "en") return v;
+    } catch {
+      /* storage unavailable */
+    }
+    return "hinglish";
+  })(),
+  panelOpen: false, // judge view (Behind the AI + consent ledger); merchants never need it
   adminOpen: false,
   page: typeof location !== "undefined" && location.hash.startsWith("#/evals") ? "evals" : "demo",
 

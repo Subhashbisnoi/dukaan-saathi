@@ -3,6 +3,7 @@ import { useState } from "react";
 import { cancelLoan } from "../store/controller";
 import { useStore } from "../store/useStore";
 import { inr, shortDate } from "../lib/format";
+import { useT } from "../lib/i18n";
 
 function Tick() {
   return (
@@ -25,6 +26,7 @@ export function S6Success() {
   const loan = useStore((s) => s.loan);
   const asOf = useStore((s) => s.asOf);
   const set = useStore((s) => s.set);
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
 
   if (!loan) return <div className="skeleton" style={{ height: 300 }} />;
@@ -35,8 +37,8 @@ export function S6Success() {
     <div className="screen" style={{ alignItems: "stretch" }}>
       <div className="success-tick">{cancelled ? null : <Tick />}</div>
       <div style={{ textAlign: "center" }} className="move-up">
-        <h2 className="screen-h">{cancelled ? "Loan cancel ho gaya" : "Loan mil gaya!"}</h2>
-        <div className="en">{cancelled ? "Loan cancelled within cooling-off" : "Loan booked successfully"}</div>
+        <h2 className="screen-h">{cancelled ? t("s6.cancelled") : t("s6.booked")}</h2>
+        <div className="en">{cancelled ? t("s6.cancelledSub") : t("s6.bookedSub")}</div>
         <div className="big-money" style={{ marginTop: 8 }}>{inr(loan.amount_paise)}</div>
         <div className="cap">
           {loan.lender_name} · Ref <span className="mono">{loan.booking_ref || "—"}</span>
@@ -47,33 +49,32 @@ export function S6Success() {
         <div className="row">
           <span className="chip chip-ok">✓</span>
           <div>
-            <div style={{ fontWeight: 600 }}>SMS bheja</div>
-            <div className="en">KFS and a record of this conversation sent by SMS</div>
+            <div style={{ fontWeight: 600 }}>{t("s6.sms")}</div>
+            <div className="en">{t("s6.smsSub")}</div>
           </div>
         </div>
         <div className="row">
           <span className="chip">Pi</span>
           <div>
-            <div style={{ fontWeight: 600 }}>Reminders: Pi</div>
-            <div className="en">Repayment reminders handed off to Pi</div>
+            <div style={{ fontWeight: 600 }}>{t("s6.pi")}</div>
+            <div className="en">{t("s6.piSub")}</div>
           </div>
         </div>
         <div className="row">
           <span className="chip chip-grey">₹</span>
           <div>
-            <div style={{ fontWeight: 600 }}>Roz {inr(loan.daily_paise)} · {loan.tenor_days} din</div>
-            <div className="en">Daily deduction from soundbox settlements</div>
+            <div style={{ fontWeight: 600 }}>{t("s6.daily", { amt: inr(loan.daily_paise), n: loan.tenor_days ?? "—" })}</div>
+            <div className="en">{t("s6.dailySub")}</div>
           </div>
         </div>
       </div>
 
       <div className="rule move-up" style={{ animationDelay: "140ms" }}>
         {cancelled ? (
-          <>Status: <b>{loan.status}</b>. Koi kharcha nahi laga · no charges applied.</>
+          <>Status: <b>{loan.status}</b>. {t("s6.noCharge")}</>
         ) : (
           <>
-            {shortDate(loan.cooling_off_until)} tak bina kharche ke cancel kar sakte hain.
-            <div className="en">Cooling-off: cancel free until {shortDate(loan.cooling_off_until)}.</div>
+            {t("s6.coolingTill", { date: shortDate(loan.cooling_off_until) })}
           </>
         )}
       </div>
@@ -88,11 +89,11 @@ export function S6Success() {
             setBusy(false);
           }}
         >
-          {busy ? "Cancel ho raha hai…" : "Cancel karein"} <span className="sub">Cancel loan</span>
+          {busy ? t("s6.cancelling") : t("s6.cancel")}
         </button>
       )}
       <button className="btn btn-secondary" onClick={() => set({ screen: "S7" })}>
-        Dashboard dekhein <span className="sub">Go to dashboard</span>
+        {t("s6.dash")}
       </button>
     </div>
   );

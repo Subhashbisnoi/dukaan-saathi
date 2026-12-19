@@ -2,17 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { acceptOffer, confirmTap, kfsAck, newIdempotencyKey, sendText } from "../store/controller";
 import { useStore } from "../store/useStore";
 import { inr, pctBps, rupeeWords } from "../lib/format";
+import { useT, type TKey } from "../lib/i18n";
 
-const STEP_COPY: Record<string, { hi: string; en: string }> = {
-  KFS_ACK: { hi: "KFS sunkar “Samajh gaya” dabayein", en: "Acknowledge the KFS" },
-  CONSENT_GIVEN: { hi: "Bolkar sehmati dein: “Haan, le lo”", en: "Give spoken consent (or the text fallback)" },
-  CONFIRM_TAP: { hi: "“Confirm” button dabayein", en: "Tap Confirm" },
-  OTP: { hi: "Sahi OTP daalein", en: "Enter the correct OTP" },
-};
+const STEPS = ["KFS_ACK", "CONSENT_GIVEN", "CONFIRM_TAP", "OTP"];
 
 /** S5: confirm (digits + words) then mock OTP, then accept. */
 export function S5Confirm() {
   const confirm = useStore((s) => s.confirm);
+  const { t, lang } = useT();
   const [stage, setStage] = useState<"confirm" | "otp">("confirm");
   const [busy, setBusy] = useState(false);
   const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
@@ -59,7 +56,7 @@ export function S5Confirm() {
       // Keep the key only for transport failures, so a true retry is idempotent.
       if (!/network/i.test(r.message)) keyRef.current = newIdempotencyKey();
       if (r.missing.length) setMissing(r.missing);
-      else setErr(r.message || "Accept nahi hua");
+      else setErr(r.message || t("s5.failed"));
     }
   };
 
@@ -82,44 +79,42 @@ export function S5Confirm() {
   return (
     <div className="screen">
       <div className="move-up">
-        <h2 className="screen-h">Pakka karein</h2>
-        <div className="en">Confirm your loan</div>
+        <h2 className="screen-h">{t("s5.title")}</h2>
       </div>
 
       <div className="card card-lg move-up" style={{ animationDelay: "60ms", textAlign: "center" }}>
-        <div className="cap">{offer.lender?.name ?? "Lender"} se loan</div>
+        <div className="cap">{t("s5.from", { lender: offer.lender?.name ?? t("c.lender") })}</div>
         <div className="big-money">{inr(offer.amount_paise)}</div>
-        <div className="hi" style={{ fontWeight: 600, color: "var(--navy-2)" }}>{words.hi}</div>
-        <div className="en">{words.en}</div>
+        {lang !== "en" && <div className="hi" style={{ fontWeight: 600, color: "var(--navy-2)" }}>{words.hi}</div>}
+        {lang !== "hi" && <div className="en">{words.en}</div>}
         <div className="offer-grid" style={{ textAlign: "left", marginTop: 14 }}>
-          <div className="kv"><div className="k">Roz · daily</div><div className="v hl">{inr(offer.daily_paise)}</div></div>
-          <div className="kv"><div className="k">Avadhi · tenor</div><div className="v">{offer.tenor_days ?? "—"} din</div></div>
+          <div className="kv"><div className="k">{t("c.daily")}</div><div className="v hl">{inr(offer.daily_paise)}</div></div>
+          <div className="kv"><div className="k">{t("c.tenor")}</div><div className="v">{t("c.days", { n: offer.tenor_days ?? "—" })}</div></div>
           <div className="kv"><div className="k">APR</div><div className="v">{pctBps(offer.apr_bps)}</div></div>
-          <div className="kv"><div className="k">Fees</div><div className="v">{inr(offer.fee_paise)}</div></div>
-          <div className="kv" style={{ gridColumn: "span 2" }}><div className="k">Kul chukana · total repay</div><div className="v">{inr(offer.total_repay_paise)}</div></div>
+          <div className="kv"><div className="k">{t("c.fees")}</div><div className="v">{inr(offer.fee_paise)}</div></div>
+          <div className="kv" style={{ gridColumn: "span 2" }}><div className="k">{t("c.repay")}</div><div className="v">{inr(offer.total_repay_paise)}</div></div>
         </div>
-        <div className="hi" style={{ marginTop: 12, fontSize: 14 }}>
-          “{inr(offer.amount_paise)}, roz {inr(offer.daily_paise)}, {offer.tenor_days} din. Sahi hai?”
+        <div style={{ marginTop: 12, fontSize: 14 }}>
+          {t("s5.readback", { amt: inr(offer.amount_paise), daily: inr(offer.daily_paise), n: offer.tenor_days ?? "—" })}
         </div>
       </div>
 
       <div className="rule move-up" style={{ animationDelay: "100ms" }}>
-        Aap {offer.lender?.cooling_off_days ?? "—"} din ke andar bina kisi kharche ke loan cancel kar sakte hain.
-        <div className="en">Cooling-off: cancel within {offer.lender?.cooling_off_days ?? "—"} days at no cost.</div>
+        {t("s5.cooling", { n: offer.lender?.cooling_off_days ?? "—" })}
       </div>
 
       {stage === "confirm" ? (
         <button className="btn btn-primary btn-block move-up" onClick={onConfirm} disabled={busy}>
-          {busy ? "OTP bhej rahe hain…" : "Confirm"} <span className="sub">Haan, sahi hai</span>
+          {busy ? t("s5.sendingOtp") : t("s5.confirm")}
         </button>
       ) : (
         <div className="card move-up col" style={{ alignItems: "stretch" }}>
           <div style={{ textAlign: "center" }}>
-            <div style={{ fontWeight: 700, color: "var(--navy)" }}>OTP daalein</div>
-            <div className="en">Enter the 6-digit OTP sent to your phone (mock)</div>
+            <div style={{ fontWeight: 700, color: "var(--navy)" }}>{t("s5.otpTitle")}</div>
+            <div className="en">{t("s5.otpSub")}</div>
             {confirm?.demo_otp && (
               <div className="chip chip-warn" style={{ marginTop: 6 }}>
-                Demo OTP: <span className="mono" style={{ fontSize: 13 }}>{confirm.demo_otp}</span>
+                {t("s5.demoOtp")} <span className="mono" style={{ fontSize: 13 }}>{confirm.demo_otp}</span>
               </div>
             )}
           </div>
@@ -144,19 +139,19 @@ export function S5Confirm() {
           {err && <div className="err-msg" style={{ textAlign: "center" }}>{err}</div>}
           {missing && (
             <div className="missing">
-              <b>Kuch kadam baaki hain · steps still missing:</b>
+              <b>{t("s5.missing")}</b>
               <ul>
                 {missing.map((m) => (
                   <li key={m}>
-                    {STEP_COPY[m]?.hi ?? m} <span className="en">({STEP_COPY[m]?.en ?? m})</span>
+                    {STEPS.includes(m) ? t(`step.${m}` as TKey) : m}
                     {m === "CONSENT_GIVEN" && (
                       <button className="chip" style={{ marginLeft: 6 }} onClick={() => sendText("Haan, le lo")}>
-                        “Haan, le lo” bhejein
+                        {t("s5.sendConsent")}
                       </button>
                     )}
                     {m === "KFS_ACK" && (
                       <button className="chip" style={{ marginLeft: 6 }} onClick={kfsAck}>
-                        Samajh gaya
+                        {t("s4.ack")}
                       </button>
                     )}
                     {m === "CONFIRM_TAP" && (
@@ -170,10 +165,10 @@ export function S5Confirm() {
             </div>
           )}
           <button className="btn btn-primary btn-block" onClick={onAccept} disabled={busy || otp.length !== 6}>
-            {busy ? "Ho raha hai…" : "Loan lein"} <span className="sub">Accept</span>
+            {busy ? t("s5.busy") : t("s5.accept")}
           </button>
           <button className="btn btn-ghost btn-sm" onClick={() => void onConfirm()} disabled={busy}>
-            OTP dobara bhejein · resend
+            {t("s5.resend")}
           </button>
         </div>
       )}
