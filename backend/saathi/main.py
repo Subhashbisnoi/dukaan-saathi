@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Optional
 
@@ -24,8 +25,16 @@ logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(leveln
 log = logging.getLogger("saathi")
 
 app = FastAPI(title="Dukaan Saathi API", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list, allow_methods=["*"], allow_headers=["*"],
+app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list,
+                   allow_origin_regex=get_settings().cors_origin_regex or None, allow_methods=["*"], allow_headers=["*"],
                    allow_credentials=False)
+
+
+def origin_allowed(origin: Optional[str]) -> bool:
+    s = get_settings()
+    if not origin or "*" in s.cors_list or origin in s.cors_list:
+        return True
+    return bool(s.cors_origin_regex and re.fullmatch(s.cors_origin_regex, origin))
 
 
 @app.exception_handler(DomainError)
@@ -251,9 +260,7 @@ async def evals_run(x_admin_token: Optional[str] = Header(None)) -> dict:
 
 @app.websocket("/ws/session/{mid}")
 async def ws_session(ws: WebSocket, mid: str) -> None:
-    origin = ws.headers.get("origin")
-    allowed = get_settings().cors_list
-    if origin and allowed and "*" not in allowed and origin not in allowed:
+    if not origin_allowed(ws.headers.get("origin")):
         await ws.close(code=4403)
         return
     await ws.accept()

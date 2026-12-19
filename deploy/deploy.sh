@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Deploy the backend to its own EC2 (the database lives on a separate EC2, see DATABASE_URL in .env).
-# Usage: deploy/deploy.sh ec2-user@<backend-host> [path/to/key.pem]
+# Usage: [DOMAIN=api.example.com] deploy/deploy.sh ec2-user@<backend-host> [path/to/key.pem]
 # Copies code, installs deps into a Python 3.12 venv, writes backend/.env (OPENAI_API_KEY, JEV_API_KEY and
 # DATABASE_URL from the local .env, never printed), installs the systemd unit + nginx site, restarts, health-checks.
 set -euo pipefail
 HOST="${1:?usage: deploy/deploy.sh ec2-user@<backend-host> [key.pem]}"
 KEY="${2:-$HOME/Downloads/onsumm-mumbai.pem}"
 IP="${HOST#*@}"
-PUBHOST="${IP//./-}.sslip.io"
+PUBHOST="${DOMAIN:-${IP//./-}.sslip.io}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SSH=(ssh -i "$KEY" -o BatchMode=yes "$HOST")
 
@@ -44,7 +44,10 @@ else
 fi
 rm -f ~/dukaan/.keys.tmp
 sudo cp ../deploy/dukaan-api.service /etc/systemd/system/dukaan-api.service
-sed "s/__HOST__/${PUBHOST}/" ../deploy/nginx-dukaan.conf | sudo tee /etc/nginx/conf.d/dukaan.conf >/dev/null
+# Never overwrite a site that certbot has already switched to HTTPS.
+if ! sudo grep -q "managed by Certbot" /etc/nginx/conf.d/dukaan.conf 2>/dev/null; then
+  sed "s/__HOST__/${PUBHOST}/" ../deploy/nginx-dukaan.conf | sudo tee /etc/nginx/conf.d/dukaan.conf >/dev/null
+fi
 sudo nginx -t -q
 sudo systemctl daemon-reload
 sudo systemctl enable -q --now nginx dukaan-api
@@ -55,4 +58,4 @@ echo "healthz: $(curl -s localhost:8000/healthz)"
 echo "readyz:  $(curl -s localhost:8000/readyz)"
 echo "via nginx: $(curl -s -H "Host: ${PUBHOST}" localhost/healthz)"
 REMOTE
-echo "Public host (after ports 80/443 are opened and TLS enabled): https://$PUBHOST"
+echo "Public host: https://$PUBHOST (run deploy/enable_tls.sh on the box once if TLS is not on yet)"

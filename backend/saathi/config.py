@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     # infra
     database_url: str = "postgresql+asyncpg://dukaan:dukaan@127.0.0.1:5432/dukaan"
     cors_origins: str = "http://localhost:5173"
+    # Amplify preview/branch URLs change per app and branch; allow them by pattern.
+    cors_origin_regex: str = r"https://([a-z0-9-]+\.)*amplifyapp\.com"
     app_env: str = "dev"
     log_level: str = "INFO"
     demo_as_of: Optional[date] = None  # overrides app_settings.demo_as_of

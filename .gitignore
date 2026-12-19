@@ -11,3 +11,5 @@ dist/
 *.tsbuildinfo
 # reference material from another product, not part of this repo
 onsumm-product-deck*
+# public build-time URLs only, no secrets
+!frontend/.env.production
