@@ -1,0 +1,70 @@
+/* Design tokens: DESIGN_SYSTEM.md §9 */
+:root {
+  /* brand */
+  --navy: #002970;
+  --navy-2: #20336b;
+  --cyan: #00baf2;
+  --cyan-2: #00c6f0;
+  --blue: #0085fe;
+  --grad-brand: linear-gradient(127deg, #0085fe 0%, #00c6f0 100%);
+  /* text */
+  --text: #101010;
+  --text-2: #505050;
+  --text-3: #707070;
+  --text-disabled: #a0a0a0;
+  /* surfaces */
+  --bg: #f5f8fa;
+  --bg-2: #fafafa;
+  --card: #ffffff;
+  --tint: #e8f8fd;
+  --tint-2: #d3f5ff;
+  --border: #ebebeb;
+  --border-2: #cacaca;
+  /* semantic */
+  --success: #27ae60;
+  --error: #eb5757;
+  --warn: #ffa27b;
+  /* type */
+  --font: Inter, "Noto Sans Devanagari", system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --fs-display: 40px;
+  --fs-h1: 26px;
+  --fs-h2: 20px;
+  --fs-h3: 17px;
+  --fs-body: 15px;
+  --fs-sm: 14px;
+  --fs-cap: 12px;
+  /* shape */
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 24px;
+  --r-pill: 35px;
+  --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.1);
+  --shadow-md: 0 5px 20px rgba(0, 41, 112, 0.1);
+  --shadow-lg: 0 15px 40px rgba(0, 41, 112, 0.15);
+  /* motion */
+  --ease: ease-in-out;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dur-fast: 0.2s;
+  --dur: 0.3s;
+  --dur-slow: 0.6s;
+}
+
+@keyframes moveUp {
+  0% { opacity: 0; transform: translateY(20px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes pulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+@keyframes shimmer {
+  0% { background-position: -468px 0; }
+  100% { background-position: 468px 0; }
+}
